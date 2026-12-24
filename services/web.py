@@ -10,6 +10,7 @@ filesystem probe stays where the shell can run it.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from utils.validation import safe_filename
@@ -112,6 +113,20 @@ def _nuclei_tech(params, results_dir):
     url = required(params, "url")
     return [PlannedCommand(["nuclei", "-u", url, "-id", "tech-detect", *flag_header(params),
                             "-o", str(results_dir / f"nuclei_tech_{safe_filename(url)}.txt")])]
+
+
+def _nuclei_cve(params, results_dir):
+    """Only the templates of the chosen CVEs, not a whole scan."""
+    url = required(params, "url")
+    identifiers = [part.strip().upper() for part in required(params, "cve").split(",") if part.strip()]
+    if not identifiers or len(identifiers) > 50 or not all(re.fullmatch(r"CVE-\d{4}-\d{4,19}", i) for i in identifiers):
+        raise ToolInputError("cve must be 1 to 50 identifiers such as CVE-2021-44228, separated by commas")
+    excluded = "dos" if choice(params, "intrusive", YES_NO, "No") == "Yes" else "dos,intrusive"
+    argv = ["nuclei", "-u", url, "-id", ",".join(dict.fromkeys(identifiers)), "-etags", excluded,
+            *flag_number(params, "req_rate", "-rate-limit", 1, 10000), *flag_header(params)]
+    if choice(params, "callbacks", YES_NO, "Yes") == "No":
+        argv.append("-ni")
+    return [PlannedCommand([*argv, "-o", str(results_dir / f"nuclei_cve_{safe_filename(url)}.txt")])]
 
 
 def _httpx(params, results_dir):
@@ -226,6 +241,8 @@ MODULE = ServiceModule(
         ParamSpec("insecure", "Aceptar certificados no válidos", kind="choice", choices=YES_NO, default="No"),
         ParamSpec("severity", "Severidades de Nuclei (medium,high,critical)"),
         ParamSpec("tags", "Etiquetas de Nuclei (cve,misconfig)"),
+        ParamSpec("cve", "CVE separados por comas (CVE-2021-44228)"),
+        ParamSpec("intrusive", "Incluir pruebas que modifican algo en el objetivo", kind="choice", choices=YES_NO, default="No"),
         ParamSpec("callbacks", "Usar el servidor externo de Nuclei para detectar fallos ciegos", kind="choice",
                   choices=YES_NO, default="Yes"),
         ParamSpec("tech_detect", "Detectar tecnologías", kind="choice", choices=YES_NO, default="No"),
@@ -253,6 +270,8 @@ for _name, _summary, _builder, _needs, _accepts, _tool in [
      ("url",), ("severity", "tags", "req_rate", "callbacks", "templates", "header"), "nuclei"),
     ("nuclei_tech", "Nuclei technology detection", _nuclei_tech,
      ("url",), ("header",), "nuclei"),
+    ("nuclei_cve", "Nuclei check of specific CVEs", _nuclei_cve,
+     ("url", "cve"), ("intrusive", "req_rate", "callbacks", "header"), "nuclei"),
     ("httpx", "httpx HTTP probe (url or urls_file)", _httpx,
      (), ("url", "urls_file", "tech_detect", "threads", "req_rate", "header"), HTTPX),
     ("katana", "Katana web crawler", _katana,

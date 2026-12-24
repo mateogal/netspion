@@ -79,6 +79,39 @@ contraseñas. La lista está en `POLICIES`, en `utils/scope.py`.
 Nuclei usa por defecto un servidor externo para detectar fallos ciegos: el cliente
 contactará con él si es vulnerable. Se desactiva en Configurar o con el perfil Sigiloso.
 
+### CVE
+
+La pestaña **CVE** muestra vulnerabilidades publicadas y permite probarlas contra el
+objetivo del proyecto. Las fuentes son oficiales y gratuitas, sin clave:
+
+| Fuente | Aporta |
+| --- | --- |
+| [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Las que se están explotando y si se usan en ransomware |
+| [NVD](https://nvd.nist.gov/) (NIST) | Catálogo completo: descripción, CVSS, productos y referencias |
+| [EPSS](https://www.first.org/epss/) (FIRST) | Probabilidad de que se exploten en los próximos 30 días |
+| [Plantillas de Nuclei](https://github.com/projectdiscovery/nuclei-templates) y scripts de Nmap instalados | Qué prueba existe para cada una |
+
+1. **Explotadas (CISA)** es la lista local, que se renueva cada 12 horas o con
+   «Actualizar». **Todas (NVD)** busca en el catálogo completo por producto, CVE o periodo.
+2. Al abrir una se ven la descripción, las referencias y las pruebas disponibles.
+   **Crear hallazgo** rellena título, CVSS, descripción, recomendación y referencias.
+3. Marca las que quieras y pulsa **Probar contra el cliente**. Nuclei las comprueba juntas
+   en la URL y cada script de Nmap va aparte contra la IP. El alcance se comprueba igual
+   que en cualquier otra prueba.
+
+Muchas CVE no tienen prueba automática; su casilla aparece desactivada. No se ofrecen las
+plantillas ni los scripts que pueden detener un servicio, ni los scripts de Nmap que
+explotan el fallo. Las que modifican algo en el objetivo se avisan y salen sin marcar; el
+aviso de Nuclei necesita sus plantillas, que el instalador descarga.
+Un resultado vacío no demuestra que el cliente esté a salvo.
+
+A las fuentes solo les llegan el texto que buscas y los números de CVE, nunca datos del
+cliente ni del proyecto. Por eso, no escribas su nombre en el buscador. Sin conexión se
+usa la última lista guardada, en `<results_root>/cves/`. El NVD limita las consultas
+seguidas: si avisa, espera medio minuto.
+
+Desde la CLI: `nuclei_cve CVE-2021-44228` y `nse_cve http-vuln-cve2017-5638`.
+
 «Importar anteriores» añade tareas lanzadas sin proyecto. El panel ofrece las
 acciones de `services/`; el resto de explotación y la post-explotación se usan desde la
 CLI con el proyecto activo:

@@ -100,6 +100,18 @@ class DashboardTests(_cases.ProjectCase):
                     self.assertIn(text, body["error"])
             popen.assert_not_called()
 
+    def test_published_vulnerabilities(self):
+        with patch.object(web.cves, "search", return_value={"items": []}) as search:
+            self.assertEqual(self.request("GET", "/api/cves?source=nvd&q=apache%20tomcat&severity=high&days=30&page=2"), (200, {"items": []}))
+            search.assert_called_once_with("nvd", "apache tomcat", "high", 30, False, 2, False)
+            self.assertEqual(self.request("GET", "/api/cves", headers={"Cookie": None})[0], 401)
+        with patch.object(web.cves, "_get", side_effect=web.cves.FeedError("sin conexión")), \
+                patch.dict(web.cves._MEMORY, clear=True):
+            self.assertEqual(self.request("GET", "/api/cves"), (502, {"error": "sin conexión"}))
+            for query in ("days=x", "source=other", "source=nvd", "page=-1"):
+                with self.subTest(query=query):
+                    self.assertEqual(self.request("GET", "/api/cves?" + query)[0], 400)
+
     def test_page_scripts_do_not_declare_the_same_name_twice(self):
         # They share one global scope, where a repeated name stops the whole script.
         names = [name for path in web.STATIC.glob("*.js") for name in re.findall(

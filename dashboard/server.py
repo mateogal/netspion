@@ -37,13 +37,13 @@ from Reporting import client_report
 from dashboard.launch_queue import LaunchQueue
 from services import REGISTRY, ToolInputError
 from services.phases import PHASES, PROFILES
-from utils import evidence, projects, run_task as rt
+from utils import cves, evidence, projects, run_task as rt
 from utils.scope import enforce
 from utils.storage import atomic_write, private_directory
 
 STATIC = Path(__file__).with_name("static")
 _FILES = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
-          **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in ("ui", "browse", "app")}}
+          **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in ("ui", "browse", "cves", "app")}}
 _MAX_BODY = 2 * 1024 * 1024
 _MAX_OUTPUT_LINES = 2000
 _APP_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
@@ -283,6 +283,17 @@ def _output(project_id: str, task_id: str, query: dict) -> dict:
     return {"first": first, "lines": read[0], "more": read[1], "task": _task_view(record)}
 
 
+def _cves(query: dict) -> dict:
+    """Published vulnerabilities. Not tied to a project: nothing about it is sent."""
+    try:
+        return cves.search(query.get("source", "kev"), query.get("q", ""), query.get("severity", ""), int(query.get("days", "0")),
+                           query.get("testable") == "1", int(query.get("page", "0")), query.get("refresh") == "1")
+    except ValueError as exc:
+        raise ApiError(400, str(exc) if not str(exc).startswith("invalid literal") else "Búsqueda no válida") from None
+    except cves.FeedError as exc:
+        raise ApiError(502, str(exc)) from None
+
+
 def _create(body: dict) -> dict:
     return {"id": projects.create(body.get("name"), body.get("client"))["id"]}
 
@@ -381,6 +392,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_state())
         if path == "/api/catalog" and method == "GET":
             return self._json(_catalog())
+        if path == "/api/cves" and method == "GET":
+            return self._json(_cves(query))
         if path == "/api/projects" and method == "POST":
             return self._json(_create(body))
         match = re.fullmatch(r"/api/projects/([a-z0-9-]+)(?:/([a-z-]+)(?:/([A-Za-z0-9_.-]+))?)?", path)

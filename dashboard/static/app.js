@@ -7,7 +7,7 @@ const SEVERITY = { critical: "Crítica", high: "Alta", medium: "Media", low: "Ba
 const STATE = { open: "Abierto", fixed: "Corregido", accepted: "Riesgo aceptado" };
 const STATUS = { running: "En ejecución", completed: "Completada", failed: "Con error", terminated: "Detenida", unknown: "Sin datos" };
 const STATUS_ICON = { completed: "check", failed: "alert", terminated: "stop", unknown: "clock" };
-const TABS = { tests: "Pruebas", results: "Resultados", findings: "Hallazgos", report: "Informe", setup: "Datos y alcance" };
+const TABS = { tests: "Pruebas", cves: "CVE", results: "Resultados", findings: "Hallazgos", report: "Informe", setup: "Datos y alcance" };
 const CVSS = {
   AV: ["Vector de ataque", { N: "Red", A: "Red adyacente", L: "Local", P: "Físico" }],
   AC: ["Complejidad", { L: "Baja", H: "Alta" }],
@@ -61,6 +61,7 @@ async function route() {
     results.status = "all";
     found.status = "open";
     results.open.clear();
+    cve.picked.clear();
   }
   tab = TABS[wanted] ? wanted : "tests";
   renderTree();
@@ -74,7 +75,7 @@ function render() {
   const summary = { id: project.id, name: d.name, client: d.client, archived: project.archived, running: running().length };
   const client = siblings.length > 1 ? menu(`Proyectos de ${d.client}`, () => siblings.map((p) => [p.name, () => visit(`#/${p.id}/tests`)]),
     h("button", { type: "button", class: "crumb" }, d.client, icon("chevron"))) : h("span", {}, d.client);
-  const body = { tests: renderTests, results: renderResults, findings: renderFindings, report: renderReport, setup: renderSetup }[tab]();
+  const body = { tests: renderTests, cves: renderCves, results: renderResults, findings: renderFindings, report: renderReport, setup: renderSetup }[tab]();
   fill($("main"), topbar(), h("div", { class: "crumbs" }, link("#", {}, "Proyectos"), h("span", { "aria-hidden": "true" }, "/"), client),
     h("div", { class: "head" }, h("h1", {}, d.name), h("div", { id: "head-pills", class: "row grow" }), projectMenu(summary)),
     h("nav", { id: "tabs", class: "tabs", "aria-label": "Secciones del proyecto" }), ...body);
@@ -251,8 +252,8 @@ function stepRow(step, off, explain, automatic) {
 }
 
 // Every parameter of one test, and the exact command, which can be edited by hand.
-async function configure(step) {
-  const inputs = {}, initial = paramsOf(step), id = project.id;
+async function configure(step, given) {
+  const inputs = {}, initial = { ...paramsOf(step), ...given }, id = project.id;
   const commands = h("div"), problem = h("p", { class: "bad small", role: "status" });
   let edited = false, latest = 0, delay = 0;
   const reset = h("button", { type: "button", class: "link", hidden: true, onclick: () => { edited = false; refresh(); } }, "Descartar mis cambios y volver a generarlo");
@@ -515,8 +516,8 @@ const findingRow = (f) => h("div", { class: "result" }, h("button", { type: "but
 h("span", { class: "muted small" }, [f.cvss_score === null ? null : "CVSS " + f.cvss_score.toFixed(1), plural(f.evidence.length, "evidencia", "evidencias")].filter(Boolean).join(" · ")),
 h("span", { class: "tag" + (f.status === "fixed" ? " good" : "") }, STATE[f.status]));
 
-function editFinding(existing) {
-  const f = existing || { title: "", severity: "medium", status: "open", cvss_vector: "", affected: "", description: "", impact: "", remediation: "", references: "", evidence: [] };
+function editFinding(existing, draft) {
+  const f = existing || { title: "", severity: "medium", status: "open", cvss_vector: "", affected: "", description: "", impact: "", remediation: "", references: "", evidence: [], ...draft };
   const text = (key, props) => h(props ? "input" : "textarea", { value: f[key], ...props });
   const parts = { title: text("title", { required: true, maxlength: 200 }), affected: text("affected"), description: text("description"),
     impact: text("impact"), remediation: text("remediation"), references: text("references") };

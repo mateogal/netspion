@@ -47,6 +47,10 @@ La raíz privada es el perímetro principal; no la compartas ni la hagas world-w
 
 ## Red y privilegios
 
+- La pestaña CVE consulta por HTTPS a cisa.gov, nvd.nist.gov, first.org y
+  raw.githubusercontent.com. Envía solo el texto buscado y números de CVE; lo recibido se
+  trata como texto no fiable, con límite de tamaño y sin seguir redirecciones a otro sitio.
+
 El AP pide confirmación y guarda un journal ANTES de las mutaciones. Limita reglas
 a interfaces/subred de laboratorio y borra solo sus reglas. stop_rogue_ap y
 restore_network permiten recuperar estado; consulta wifi-sessions.md.

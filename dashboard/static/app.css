@@ -140,6 +140,12 @@ main{padding:22px 28px 60px;max-width:1360px;width:100%;margin:0 auto}
 .overall{margin-bottom:10px}.sub{margin:14px 0 4px;font-size:13px;color:var(--muted)}
 .recent{width:100%;border:0;background:none;padding:5px 4px;text-align:left;font-size:13.5px}
 
+/* Vulnerabilities */
+.cve .tag{margin:4px 6px 0 0}.cve input{width:auto;margin:0;flex:none}.cve .clip{max-width:100%}
+.cve-score{text-align:right;flex:none}.cve-facts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.cve-facts .tag{margin:0}.cve-facts+p{margin-top:12px}.tag.bad{color:var(--bad)}
+#cve-picked{position:sticky;bottom:12px;z-index:3}.picked{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--raised);border:1px solid var(--accent);border-radius:10px;padding:10px 14px;box-shadow:var(--float)}
+.pager{display:flex;gap:10px;align-items:center;justify-content:center;margin:12px 0}
+
 /* Report and settings */
 .item{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}
 .item code{display:block;color:var(--muted);overflow-wrap:anywhere}
@@ -148,7 +154,7 @@ form>.fold{border-top:1px solid var(--line)}form>.fold:first-child{border-top:0}
 /* Dialogs and floating pieces */
 dialog{width:min(1100px,94vw);max-height:92vh;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:20px;box-shadow:var(--float)}
 dialog.narrow{width:min(500px,94vw)}
-dialog form>.row.end{position:sticky;bottom:-20px;margin:0 -20px -20px;padding:12px 20px;background:var(--panel);border-top:1px solid var(--line)}
+dialog>.row.end,dialog form>.row.end{position:sticky;bottom:-20px;margin:0 -20px -20px;padding:12px 20px;background:var(--panel);border-top:1px solid var(--line)}
 dialog::backdrop{background:rgba(0,0,0,.45)}
 .output{font-family:var(--mono);font-size:12.5px;background:var(--code);border:1px solid var(--line);border-radius:8px;height:46vh;overflow:auto;margin:10px 0 12px}
 .line{display:flex;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer}

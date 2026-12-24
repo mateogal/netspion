@@ -80,6 +80,10 @@ class WebHacking(BaseShell):
         "Nuclei technology detection"
         self.run_action("nuclei_tech")
 
+    def do_nuclei_cve(self, arg):
+        "Nuclei check of specific CVEs: nuclei_cve [CVE-2021-44228,...], or set cve"
+        self.run_action("nuclei_cve", **({"cve": str(arg).strip()} if str(arg).strip() else {}))
+
     def do_httpx(self, arg):
         "httpx HTTP probe: httpx [urls_file], or set url"
         self.run_action("httpx", urls_file=str(arg).strip())

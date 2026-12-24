@@ -11,6 +11,7 @@ discovery is now an explicit parameter instead of an interactive prompt.
 from __future__ import annotations
 
 import os
+import re
 from functools import partial
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from services.base import (
     PlannedCommand,
     ServiceModule,
     ToolAction,
+    ToolInputError,
     choice,
     flag_if,
     flag_number,
@@ -85,6 +87,15 @@ def _nmap_scan(params: dict, results_dir: Path, *, extra_args: list[str], prefix
     return [PlannedCommand(argv)]
 
 
+def _nse_cve(params: dict, results_dir: Path) -> list[PlannedCommand]:
+    """One installed script that checks a published vulnerability."""
+    script = required(params, "nse_script")
+    # A plain name: no paths, wildcards, categories or lists of scripts.
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)+", script):
+        raise ToolInputError("nse_script must be the name of one Nmap script")
+    return _nmap_scan(params, results_dir, extra_args=["-sV", "--script", script], prefix=f"{script}_")
+
+
 def _host_discover(params: dict, results_dir: Path) -> list[PlannedCommand]:
     network = required(params, "network")
     safe = safe_filename(network)
@@ -125,6 +136,7 @@ MODULE = ServiceModule(
         ParamSpec("mtu", "MTU, múltiplo de 8 (solo al fragmentar)", kind="int"),
         ParamSpec("git_repo", "Carpeta del repositorio Git", kind="path"),
         ParamSpec("ports", "Puertos (80,443 · 1-1024 · top-100 · all)", default="top-1000"),
+        ParamSpec("nse_script", "Script de Nmap (http-vuln-cve2017-5638)"),
         ParamSpec("rate", "Paquetes por segundo, mínimo", default="1000"),
         ParamSpec("speed", "Velocidad de Nmap (1 lento, 5 agresivo)", kind="choice", choices=_SPEEDS),
         ParamSpec("max_retries", "Reintentos por puerto", kind="int"),
@@ -137,6 +149,8 @@ MODULE.add(ToolAction("host_discover", "Nmap host discovery", _host_discover,
 for _name, (_extra, _prefix, _summary) in _SCANS.items():
     MODULE.add(ToolAction(_name, _summary, partial(_nmap_scan, extra_args=_extra, prefix=_prefix),
                           ("network",), ("ports", "rate", "speed", "max_retries", "skip_ping"), ("nmap",)))
+MODULE.add(ToolAction("nse_cve", "Nmap check of one vulnerability", _nse_cve,
+                      ("network", "nse_script"), ("ports", "rate", "speed", "max_retries", "skip_ping"), ("nmap",)))
 MODULE.add(ToolAction("nslookup_dig", "DNS lookup with nslookup + dig", _nslookup_dig,
                       ("domain",), (), ("nslookup", "dig")))
 MODULE.add(ToolAction("gitleaks", "GitLeaks secret scanner", _gitleaks, ("git_repo",), (), ("gitleaks",)))

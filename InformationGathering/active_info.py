@@ -90,6 +90,10 @@ class ActiveIGShell(BaseShell):
         "Nmap HTTP-specific NSE scripts"
         self.run_action("nse_http")
 
+    def do_nse_cve(self, arg):
+        "Nmap script for one vulnerability: nse_cve [script], or set nse_script"
+        self.run_action("nse_cve", **({"nse_script": str(arg).strip()} if str(arg).strip() else {}))
+
     # ── DNS / secrets ─────────────────────────────────────────────────
     def do_nslookup_dig(self, arg):
         "DNS lookup with nslookup + dig"

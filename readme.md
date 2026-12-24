@@ -12,6 +12,8 @@ organized by client, from scoping to the final report. The interface is in Spani
 - **Clientes y proyectos** en carpetas, cada uno con su alcance, resultados e informe.
 - **Pruebas por fases** con un clic: reconocimiento, escaneo, enumeración y análisis de
   vulnerabilidades. Tres perfiles de intensidad y comandos que puedes editar.
+- **Vulnerabilidades publicadas** (CVE) desde CISA, NVD y EPSS: busca, elige y pruébalas
+  contra el cliente con Nuclei o Nmap.
 - **Alcance obligatorio**: antes de lanzar algo, comprueba que el objetivo esté
   autorizado y que la fecha no haya vencido.
 - **Informe profesional** con hallazgos, CVSS v3.1 y las evidencias que elijas.
@@ -77,6 +79,8 @@ solo responde en tu propio equipo.
 3. **Lanza las pruebas** en *Pruebas*. Elige un perfil (Sigiloso, Equilibrado o
    Exhaustivo) y ejecuta una herramienta, una fase entera o las fases 1 a 4. El icono de
    ajustes abre todos los parámetros y el comando, que puedes cambiar.
+   En *CVE* eliges vulnerabilidades concretas, por ejemplo las que se están explotando
+   ahora, y las pruebas contra ese cliente ([detalles](DOCS/dashboard.md#cve)).
 4. **Sigue el avance** en la columna *Actividad* y revisa todo en *Resultados*. Abre uno,
    marca las líneas importantes y pulsa *Añadir al informe*.
 5. **Registra los hallazgos** con su severidad, impacto, recomendación y evidencias.

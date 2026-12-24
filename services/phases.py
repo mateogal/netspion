@@ -92,6 +92,10 @@ PHASES = (
     Phase("vuln", "4. Análisis de vulnerabilidades", "Qué fallos conocidos o de configuración podrían existir.", (
         Step("active_info", "vuln_scan", "Vulnerabilidades conocidas (scripts de Nmap)", group="Red y servicios"),
         Step("web", "nuclei", "Vulnerabilidades web (Nuclei)", group="Sitio web"),
+        Step("web", "nuclei_cve", "CVE concretas (Nuclei)", group="CVE concretas", auto=False,
+             note="Elígelas en la pestaña CVE, o escríbelas en los ajustes."),
+        Step("active_info", "nse_cve", "Vulnerabilidad concreta (script de Nmap)", group="CVE concretas", auto=False,
+             note="Elígela en la pestaña CVE, o escribe el script en los ajustes."),
         Step("web", "wpscan", "WordPress (WPScan)", group="Sitio web", auto=False, note="Solo si el sitio usa WordPress."),
         Step("active_info", "nse_all", "Todos los scripts seguros (Nmap)", group="Red y servicios", auto=False, note="Lento."),
         Step("web", "gitleaks", "Secretos en un repositorio (Gitleaks)", group="Código fuente", auto=False,
