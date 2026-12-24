@@ -5,6 +5,7 @@ import shlex
 import shutil
 
 from utils import run_task as rt
+from utils import scope
 from cmd2 import CommandSet, with_default_category
 
 
@@ -13,6 +14,11 @@ class UtilsCommandSet(CommandSet):
     def do_clear(self, arg):
         "Clear screen"
         self._cmd.poutput("\033[2J\033[H", end="")
+
+    def do_scope(self, arg):
+        "Show the authorized scope enforced on every launch (re-read each time)"
+        for line in scope.describe():
+            self._cmd.poutput(line)
 
     def do_check_processes(self, arg):
         "Show processes status"

@@ -1,3 +1,4 @@
 # CLI + harmless regression suite only; no scanners, databases or packet tools.
 cmd2>=2.4,<3
 termcolor>=2.3,<4
+PyYAML>=6,<7

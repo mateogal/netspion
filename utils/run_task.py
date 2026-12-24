@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Sequence
 
 from . import string_format as sf
+from .scope import ScopeError, enforce
 from .storage import atomic_write, contained_path, private_directory, private_open
 
 
@@ -356,6 +357,7 @@ def _start_background(command: Sequence[object], save_path=None, *, cwd=None) ->
         return _start_worker(command, save_path, cwd=cwd, mode="background")
     argv = _validate_command(command)
     working_directory = _working_directory(cwd)
+    enforce(argv, working_directory)
     task_id, stdout_path, stderr_path = _task_paths(argv, save_path)
     stdout_handle = private_open(stdout_path)
     try:
@@ -448,6 +450,7 @@ def _start_worker(command: Sequence[object], savePath=None, *, cwd=None, mode: s
 
     argv = _validate_command(command)
     working_directory = _working_directory(cwd)
+    enforce(argv, working_directory)
     task_id, stdout_path, stderr_path = _task_paths(argv, savePath)
     # Short unique path also works when NETSPION_RESULTS_DIR exceeds AF_UNIX's
     # path-length limit. TemporaryDirectory itself is private (0700).
@@ -722,7 +725,11 @@ def endProcess(identifier: int | str, timeout: float = 5.0) -> bool:
 
 
 def normalCapture(command: Sequence[object], *, timeout: float | None = None) -> subprocess.CompletedProcess:
-    """Run a non-interactive argv command and capture its output."""
+    """Run a non-interactive argv command and capture its output.
+
+    Reserved for short local administration (ip, iptables) during a network
+    transaction; it does not apply the engagement scope.
+    """
     argv = _validate_command(command)
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
 
@@ -730,11 +737,13 @@ def normalCapture(command: Sequence[object], *, timeout: float | None = None) ->
 def normalShell(command: Sequence[object], *, timeout: float | None = None) -> subprocess.CompletedProcess:
     """Run an argv command attached to the current terminal (despite the legacy name)."""
     argv = _validate_command(command)
+    enforce(argv)
     return subprocess.run(argv, text=True, timeout=timeout, check=False)
 
 
 def progress(command: Sequence[object]) -> int:
     """Run a command without invoking a shell and return its exit code."""
     argv = _validate_command(command)
+    enforce(argv)
     process = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return process.wait()

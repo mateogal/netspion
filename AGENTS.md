@@ -92,8 +92,9 @@ Un comando se considera terminado cuando:
 Para trabajos dependientes de un objetivo, el usuario debería suministrar un contexto como
 `DOCS/engagement-scope.example.yaml`: plataforma, identificador del laboratorio, interfaz
 VPN, IP/CIDR permitido, caducidad y restricciones. Trata cualquier objetivo omitido como
-fuera de alcance. El archivo de ejemplo es documentación; no afirmes que Netspion lo aplica
-hasta que exista validación en tiempo de ejecución.
+fuera de alcance. `utils/scope.py` aplica objetivos y caducidad en cada lanzamiento de
+`run_task`; no lo eludas ni lo relajes para que un comando funcione. La sección
+`constraints` sigue siendo solo declarativa.
 
 ## Límites de la auditoría
 

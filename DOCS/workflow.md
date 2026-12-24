@@ -2,9 +2,11 @@
 
 ## Preparar el laboratorio
 
-Usa Kali Linux y una máquina/VM dedicada al laboratorio. Define el alcance HTB,
-interfaz VPN y objetivos autorizados antes de lanzar herramientas. Netspion no
-interpreta el ejemplo de alcance como una allowlist técnica.
+Usa Kali Linux y una máquina/VM dedicada al laboratorio. Copia
+DOCS/engagement-scope.example.yaml como DOCS/engagement-scope.local.yaml y declara ahí
+laboratorio, caducidad y objetivos autorizados. Sin ese archivo, las herramientas que
+alcanzan un objetivo quedan bloqueadas. Para tenerlo en otra ruta, por ejemplo uno por
+cliente, usa NETSPION_SCOPE_FILE. El comando scope muestra lo que está vigente.
 
 Instala las dependencias Python en un entorno virtual y los binarios concretos
 que necesites. Las herramientas externas son opcionales durante el desarrollo.

@@ -20,6 +20,9 @@
    undo idempotente. La restauración no debe afectar reglas o procesos ajenos.
 10. No instales paquetes al importar, no asumas que existen binarios Kali en CI,
     y carga dependencias opcionales dentro de la operación que las necesita.
+11. Una herramienta u opción nueva necesita su entrada en utils/scope.py: qué
+    argumentos son objetivos y cuáles no. Sin ella el lanzamiento se bloquea, y
+    tests/test_scope.py lo detecta.
 
 ## Pruebas
 

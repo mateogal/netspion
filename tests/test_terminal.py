@@ -134,7 +134,8 @@ class TerminalWorkerIntegrationTests(unittest.TestCase):
     def test_missing_tool_reports_launch_failure(self):
         with mock.patch.object(rt, "_terminal_command", side_effect=lambda worker: worker):
             with self.assertRaisesRegex(FileNotFoundError, "Executable not found"):
-                rt.newTerminal(["netspion-nonexistent-fixture-executable"], self.root / "Category")
+                with mock.patch.object(rt, "enforce"):  # scope is tested separately
+                    rt.newTerminal(["netspion-nonexistent-fixture-executable"], self.root / "Category")
 
     def test_worker_aborts_child_if_parent_does_not_commit(self):
         socket_path = self.root / "worker.sock"

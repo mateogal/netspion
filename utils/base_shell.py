@@ -136,6 +136,9 @@ class BaseShell(cmd2.Cmd):
         self._log.info("Running: %s", rt.format_command(command))
         try:
             return rt.runBackground(command, save_path or self.results_dir, cwd=cwd)
+        except rt.ScopeError as exc:
+            self._log.warning("%s", exc)
+            print(sf.fail(f"{exc}. Use 'scope' to review it."))
         except FileNotFoundError:
             self.perror(f"Executable not found: {command[0]}. Install it on Kali or check PATH.")
         except RuntimeError:

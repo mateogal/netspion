@@ -1,5 +1,6 @@
 # Copiar como engagement-scope.local.yaml y mantener el archivo local fuera de Git.
-# Este documento declara el alcance para humanos/agentes; todavía no es un control técnico.
+# Netspion lo aplica antes de cada lanzamiento: sin un alcance válido y vigente,
+# las herramientas que alcanzan un objetivo no arrancan. Ver DOCS/security.md.
 schema_version: 1
 engagement:
   provider: hack-the-box
@@ -8,11 +9,18 @@ engagement:
   expires_at: "2026-12-31T23:59:59Z"
 
 network:
+  # Única interfaz permitida para herramientas que afectan a todo un segmento.
   vpn_interface: tun0
+  # IP o CIDR exactos. Los nombres van en allowed_domains.
   allowed_targets:
     - "10.10.10.10/32"
+  # "lab.htb" autoriza solo ese nombre; "*.lab.htb", sus subdominios. No se
+  # resuelve DNS: un nombre debe estar aquí aunque su IP esté autorizada.
   allowed_domains: []
+  # Redes Wi-Fi de laboratorio sobre las que se puede transmitir.
+  allowed_bssids: []
 
+# Declaración para humanos/agentes: Netspion no aplica esta sección.
 constraints:
   deny_scope_expansion: true
   allow_destructive_actions: false

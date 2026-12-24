@@ -25,6 +25,7 @@ import WebHacking.web as wh_cs
 import Wifi.wifi as wifi
 import utils.init as init
 import utils.run_task as rt
+import utils.scope as scope
 import utils.string_format as sf
 from utils.logger import setup_logger
 from utils.base_shell import BaseShell
@@ -128,6 +129,8 @@ class NetspionShell(BaseShell):
             "ad_hacking, active_info, passive_info, exploitation, "
             "post_exploitation, osint, reporting"
         ))
+        for line in scope.describe():
+            self.poutput(sf.info(line))
 
     def do_netcat(self, _):
         "Start netcat listener on current port/addr"

@@ -12,6 +12,7 @@ reimplementan escáneres ni se ejecutan herramientas ofensivas durante los tests
 | utils/base_shell.py | BaseShell, rutas de categoría, ayuda y ejecución común |
 | services/ | Planificadores sin UI: construyen argv validado (PlannedCommand) sin ejecutar |
 | utils/run_task.py | Validación argv, registro, observación, logs y parada |
+| utils/scope.py | Alcance autorizado: política de objetivos por herramienta, aplicada en run_task |
 | utils/terminal_worker.py | Proceso real en terminal, IPC y código de salida |
 | utils/storage.py | Directorios privados, contención y escrituras atómicas |
 | utils/network_session.py | Transacción y journal recuperable del AP |
@@ -107,5 +108,5 @@ aplicarlo, identifica reglas con comentario propio y puede restaurarse tras un
 reinicio mediante journal. No sustituye snapshots globales ni mata procesos por nombre.
 Ver [sesiones Wi-Fi](wifi-sessions.md).
 
-La autorización del objetivo sigue siendo responsabilidad del operador:
-engagement-scope.example.yaml documenta el alcance, pero no se aplica en runtime.
+El alcance autorizado se aplica en run_task mediante utils/scope.py; ver
+[seguridad](security.md). La autorización real sigue siendo responsabilidad del operador.

@@ -77,5 +77,27 @@ Windows de desarrollo conserva logs directos sin esa cuota. No hay cuota global
 del árbol ni de archivos nativos de herramientas: vigila espacio libre y archiva
 resultados únicamente cuando las tareas no estén activas.
 
-El ejemplo de alcance HTB es documentación, no enforcement runtime. Nunca amplíes
-objetivos ni uses la presencia de una herramienta como autorización del objetivo.
+## Alcance autorizado
+
+`utils/scope.py` comprueba el argv definitivo dentro de `run_task`, antes de crear
+el proceso, por lo que cubre la CLI, SQLMap y cualquier interfaz futura. El archivo
+es `DOCS/engagement-scope.local.yaml` (ignorado por Git) o el que indique
+`NETSPION_SCOPE_FILE`. Se relee en cada lanzamiento; `scope` muestra su estado.
+
+- Falla cerrado: sin archivo, inválido, caducado o con claves de red desconocidas,
+  no arranca ninguna herramienta que alcance un objetivo. Las locales sí.
+- Una IP con prefijo cuenta como toda su red: 10.10.10.10/24 exige autorizar el /24.
+  Los rangos con guion y las listas se rechazan; usa CIDR.
+- Los nombres no se resuelven: deben figurar en allowed_domains.
+- Se revisan los archivos de objetivos (httpx -l, relay) y las cabeceras Host de
+  las peticiones crudas (ffuf, sqlmap).
+- Las opciones no contempladas se rechazan, porque podrían añadir otro objetivo.
+  Una herramienta desconocida necesita al menos una URL o IP reconocible.
+- Responder solo se permite en vpn_interface; aireplay-ng y reaver, solo contra
+  allowed_bssids.
+
+Límites: evita errores del operador, no es un sandbox. No controla lo que ocurre
+después de arrancar (redirecciones, crawling, consolas de Metasploit o SQL),
+las herramientas lanzadas fuera de Netspion, el AP propio ni los accesos web del
+navegador. Tampoco aplica la sección constraints. Autorizar un objetivo en el
+archivo no sustituye al permiso escrito de su propietario.

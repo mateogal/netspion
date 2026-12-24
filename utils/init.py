@@ -20,6 +20,7 @@ PYTHON_MODULES = {
     "termcolor": "termcolor",
     "scapy": "scapy",
     "impacket": "impacket",
+    "PyYAML": "yaml",
 }
 
 KALI_TOOLS = (

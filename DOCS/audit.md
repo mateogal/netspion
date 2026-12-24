@@ -64,7 +64,11 @@ python -m compileall -q main.py utils ActiveDirectory Evasion Exploitation Infor
   conserva logs directos sin límite del worker.
 - Algunos settables legacy contienen hashes/cookies visibles en la CLI. El redactor
   protege metadata/log de aplicación, no la pantalla ni todo output de terceros.
-- El scope YAML sigue siendo documental, no una barrera de autorización en runtime.
+- El alcance se aplica en runtime desde el 2026-12-24 (utils/scope.py). Un test recorre
+  los comandos de los adaptadores con objetivos dentro y fuera de alcance. Sus límites
+  están en security.md.
+- crowbar recibe "IP/puerto" en -s y lo interpreta como rango CIDR. El alcance lo
+  bloquea; falta corregir el adaptador.
 
 ## Herramienta de auditoría externa
 

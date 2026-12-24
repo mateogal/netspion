@@ -70,6 +70,8 @@ def run_custom_command(command: str) -> rt.ProcessRecord | None:
         return rt.runBackground(argv, str(output_location()))
     except (OSError, RuntimeError) as exc:
         print(f"Could not start command ({type(exc).__name__}); check the executable and execution mode")
+    except rt.ScopeError as exc:
+        print(str(exc))
     except ValueError:
         print("Invalid command: enter an executable and balanced quoted arguments")
     return None
