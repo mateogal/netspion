@@ -13,6 +13,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -79,6 +80,7 @@ class LaunchContext:
 
     project: str
     scope_file: Path
+    action: str = ""  # "module.action" of the service layer, only to label the task
 
 
 _CONTEXT: LaunchContext | None = None
@@ -109,6 +111,7 @@ class ProcessRecord:
     process_start_marker: str | None = None
     supervised: bool = False
     project: str | None = None
+    action: str = ""
     _process: subprocess.Popen | None = field(default=None, repr=False, compare=False)
     _stdout_handle: object | None = field(default=None, repr=False, compare=False)
     _stderr_handle: object | None = field(default=None, repr=False, compare=False)
@@ -128,6 +131,7 @@ class ProcessRecord:
             "process_start_marker": self.process_start_marker,
             "supervised": self.supervised,
             "project": self.project,
+            "action": self.action,
         }
 
 
@@ -354,6 +358,7 @@ def _register_process(
     watch: bool = True,
     supervised: bool = False,
     project: str | None = None,
+    action: str = "",
 ) -> ProcessRecord:
     record = ProcessRecord(
         task_id=task_id,
@@ -366,6 +371,7 @@ def _register_process(
         process_start_marker=_linux_start_marker(process.pid),
         supervised=supervised,
         project=project,
+        action=action,
         _process=process,
         _stdout_handle=stdout_handle,
         _stderr_handle=stderr_handle,
@@ -427,6 +433,7 @@ def _start_background(command: Sequence[object], save_path=None, *, cwd=None,
         return _register_process(
             process, argv, "background", task_id, stdout_path, stderr_path, stdout_handle, stderr_handle,
             project=context.project if context else None,
+            action=context.action if context else "",
         )
     except BaseException:
         # Registration is part of starting a task. Never leave an unregistered
@@ -531,6 +538,7 @@ def _start_worker(command: Sequence[object], savePath=None, *, cwd=None, mode: s
                         "stderr_path": str(stderr_path), "results_root": str(get_results_root().absolute()),
                         "cwd": working_directory or os.getcwd(), "env": dict(os.environ),
                         "mode": mode, "project": context.project if context else None,
+                        "action": context.action if context else "",
                     })
                     response = receive_message(connection)
                     if not response.get("ok"):
@@ -627,10 +635,17 @@ def _valid_record(data: dict, path: Path) -> ProcessRecord:
     if record.project is not None and (
             not isinstance(record.project, str) or not _PROJECT_ID.fullmatch(record.project)):
         raise ValueError("Invalid task project")
+    if not isinstance(record.action, str) or not re.fullmatch(r"[a-z0-9_.]{0,80}", record.action):
+        raise ValueError("Invalid task action")
     if (record.supervised or record.mode == "terminal") and record.status == "running":
         from .terminal_worker import TerminalTaskHandle
         record._process = TerminalTaskHandle(record.pid, record.process_start_marker, path)
     return record
+
+
+# Finished tasks no longer change, and the panel lists them every few seconds:
+# metadata path -> (modification time, size, validated record).
+_FINISHED: dict[Path, tuple[int, int, ProcessRecord]] = {}
 
 
 def _load_registry() -> dict[str, ProcessRecord]:
@@ -642,10 +657,14 @@ def _load_registry() -> dict[str, ProcessRecord]:
     private_directory(PROCESS_DIR)
     for path in PROCESS_DIR.glob("*.json"):
         try:
-            if path.is_symlink() or path.stat().st_size > 65536:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
                 continue
-            data = json.loads(path.read_text(encoding="utf-8"))
-            record = _valid_record(data, path)
+            modified, size, record = _FINISHED.get(path, (0, 0, None))
+            if record is None or (modified, size) != (info.st_mtime_ns, info.st_size):
+                record = _valid_record(json.loads(path.read_text(encoding="utf-8")), path)
+                if record.status != "running":
+                    _FINISHED[path] = (info.st_mtime_ns, info.st_size, record)
             records.setdefault(record.task_id, record)
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             continue

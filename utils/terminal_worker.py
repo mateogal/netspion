@@ -441,6 +441,7 @@ def run_worker(socket_path: str) -> int:
                 process, argv, mode, task_id, stdout_path, stderr_path,
                 stdout_handle, stderr_handle, watch=False, supervised=True,
                 project=payload.get("project"),
+                action=payload.get("action", ""),
             )
             send_message(connection, {"ok": True, "record": record.public_dict()})
             if receive_message(connection) != {"commit": True}:

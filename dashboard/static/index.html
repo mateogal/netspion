@@ -8,10 +8,15 @@
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<aside id="side"></aside>
+<div id="loading" aria-hidden="true"></div>
+<div id="side"></div>
 <main id="main"><p class="muted">Cargando…</p></main>
 <dialog id="dialog"></dialog>
+<dialog id="palette" aria-label="Búsqueda rápida"></dialog>
+<div id="offline" role="alert" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="/ui.js"></script>
+<script src="/browse.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

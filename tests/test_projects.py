@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -89,6 +90,28 @@ class ProjectTests(ProjectCase):
         self.assertEqual(projects.unassigned(), [])
         with self.assertRaises(projects.ProjectError):
             projects.set_evidence(other, [{"task_id": mine}])
+
+    def test_nmap_progress_is_reported_while_running_and_left_out_of_the_output(self):
+        task = self.launch("print('PORT STATE\\nStats: 0:00:02 elapsed; 0 hosts completed (1 up)\\n"
+                           "SYN Stealth Scan Timing: About 12.07% done; ETC: 15:17\\n80/tcp open')")
+        record = rt._find_record(task).public_dict()
+        self.assertEqual(evidence.read_lines(record, "stdout", 1, 10, self.root), (["PORT STATE", "80/tcp open"], False))
+        self.assertEqual(evidence.progress(record, self.root), {"percent": 12.1, "line": "80/tcp open"})
+
+    def test_a_finished_task_is_read_again_only_if_its_metadata_changes(self):
+        task = self.launch("print('x')")
+        rt.PROCS.clear()
+        path = rt.PROCESS_DIR / f"{task}.json"
+        status = lambda: {r.task_id: r.status for r in rt.list_processes()}[task]
+        self.assertEqual(status(), "completed")
+        with patch.object(rt, "_valid_record") as valid:
+            self.assertEqual(status(), "completed")
+            valid.assert_not_called()
+        data = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps(data | {"status": "terminated", "returncode": -15}), encoding="utf-8")
+        self.assertEqual(status(), "terminated")
+        path.unlink()
+        self.assertNotIn(task, {r.task_id for r in rt.list_processes()})
 
     def test_removing_evidence_unlinks_it_from_findings(self):
         task = self.launch("print(1)")

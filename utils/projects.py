@@ -159,6 +159,15 @@ def update_details(project_id: str, changes: dict) -> dict:
     return data
 
 
+def set_archived(project_id: str, archived: object) -> dict:
+    """Hide a finished project from the active list. Its data stays untouched."""
+    if not isinstance(archived, bool):
+        raise ProjectError("Estado no válido")
+    with _editing(project_id) as data:
+        data["archived"] = archived
+    return data
+
+
 # ── Scope ────────────────────────────────────────────────────────────────────
 
 

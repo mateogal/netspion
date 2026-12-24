@@ -41,7 +41,7 @@ class NmapPlannerTests(unittest.TestCase):
         self.assertEqual(len(commands), 1)
         safe = safe_filename("10.10.10.0/24")
         self.assertEqual(commands[0].argv, [
-            "nmap", "-v", "--reason", "--min-rate", "1000",
+            "nmap", "-v", "--reason", "--stats-every", "10s", "--min-rate", "1000",
             "-sV", "--version-intensity", "9",
             "10.10.10.0/24", "-oA", str(ROOT / f"serviceScan_{safe}"), "--webxml",
         ])
@@ -69,7 +69,7 @@ class NmapPlannerTests(unittest.TestCase):
 class HostDiscoverTests(unittest.TestCase):
     def test_default_mode_uses_ping_sweep(self):
         argv = plan("host_discover", {"network": "10.0.0.0/24"})[0].argv
-        self.assertEqual(argv[:5], ["nmap", "-v", "--reason", "-sn", "-PS"])
+        self.assertEqual(argv[:7], ["nmap", "-v", "--reason", "--stats-every", "10s", "-sn", "-PS"])
 
     def test_fragment_mode_requires_valid_mtu(self):
         argv = plan("host_discover", {"network": "10.0.0.0/24", "pkt_fragment": "Yes", "mtu": "24"})[0].argv
@@ -175,7 +175,7 @@ class NmapScriptTests(unittest.TestCase):
         from services.active_info import MODULE
         plan = lambda **params: MODULE.actions["syn_port_scan"].plan({"network": "192.0.2.1", **params}, ROOT)[0].argv
         self.assertIn("-p-", plan(ports="all"))
-        self.assertEqual(plan(ports="top-100")[4:6], ["--top-ports", "100"])
+        self.assertEqual(plan(ports="top-100")[6:8], ["--top-ports", "100"])
         self.assertNotIn("-p", plan(ports="top-1000"))
         self.assertLessEqual({"-T2", "-Pn", "--max-retries"}, set(plan(speed="2", skip_ping="Yes", max_retries="1")))
         with self.assertRaises(ToolInputError):

@@ -297,7 +297,7 @@ POLICIES: dict[str, Policy] = {
                         --exclude-ports --exclude --mtu --max-retries --host-timeout --script-timeout --scan-delay
                         --max-scan-delay --min-rtt-timeout --max-rtt-timeout --initial-rtt-timeout --min-parallelism
                         --max-parallelism --min-hostgroup --max-hostgroup -g --source-port --data-length --ttl
-                        -oA -oN -oX -oG""",
+                        --stats-every -oA -oN -oX -oG""",
                     switches="""-v -vv -d --reason --open -n -R -r -F -f -6 -Pn -sn -sC -sS -sT -sU -sV -sA -sW -sM -sN
                         -sF -sX -sY -sO -PS -PA -PU -PE -PP -PM -PR -A -O --osscan-guess --osscan-limit --traceroute
                         --version-light --version-all --defeat-rst-ratelimit -p- --webxml""",

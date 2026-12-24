@@ -23,13 +23,33 @@ Algunas pruebas de Nmap (SYN, UDP, sistema operativo) necesitan privilegios.
 ## Flujo de trabajo
 
 1. **Nuevo proyecto**: cliente y nombre, que será el título del informe.
-2. **Proyecto y alcance**: objetivos y fecha límite autorizados. Sin alcance vigente
+2. **Datos y alcance**: objetivos y fecha límite autorizados. Sin alcance vigente
    no arranca ninguna herramienta que alcance un objetivo.
-3. **Pruebas**: lanza las herramientas por fases (ver abajo) y sigue su estado. «Ver / añadir» muestra la
-   salida, permite elegir las líneas que prueban algo, comentarlas y ocultar textos.
+3. **Pruebas**: lanza las herramientas por fases (ver abajo) y sigue su avance.
+   Al abrir un resultado se ve la salida; «Elegir qué irá al informe» permite marcar las
+   líneas que prueban algo, comentarlas y ocultar textos.
 4. **Hallazgos**: severidad o CVSS v3.1, impacto, recomendación y evidencias enlazadas.
 5. **Informe**: orden de las evidencias, textos y lista de lo que falta. «Abrir
    informe» e imprimir como PDF en A4 genera el documento final.
+
+### Orden y búsqueda
+
+- **Clientes como carpetas**, en el menú lateral y en la página principal. Los proyectos
+  cuyo cliente se escribe igual, sin contar mayúsculas ni acentos, van juntos. «Cambiar
+  nombre del cliente» lo cambia en todos sus proyectos y sirve para juntar dos carpetas.
+- La página principal filtra por estado (en marcha, alcance por revisar, archivados),
+  ordena y busca. **Búsqueda rápida** (Ctrl+K) llega a cualquier proyecto y, dentro de
+  uno, a sus herramientas, resultados y hallazgos.
+- **Archivar** saca un proyecto de la lista. No borra nada y se puede deshacer.
+- **Resultados** agrupa las ejecuciones por fase, herramienta o día.
+
+### Avance de las pruebas
+
+**Actividad** muestra lo que está en marcha, lo que espera y lo último que terminó. El
+porcentaje sale de la propia herramienta: Nmap lo da por etapa (`--stats-every`). Las que
+no lo publican muestran una barra sin porcentaje, el tiempo y su última línea. La salida
+de una tarea en marcha se actualiza sola al abrirla. Los avisos de avance de Nmap no
+cuentan como líneas de la salida ni llegan al informe.
 
 ### Fases de la prueba
 

@@ -1,0 +1,291 @@
+"use strict";
+// Finding your way among clients and projects: side tree, home page and quick search.
+
+const FILTERS = {
+  active: ["Activos", (p) => !p.archived],
+  running: ["Con pruebas en marcha", (p) => p.running > 0],
+  scope: ["Alcance por revisar", (p) => !p.archived && scopeState(p.scope).level !== "good"],
+  archived: ["Archivados", (p) => p.archived],
+};
+const SORTS = {
+  recent: ["Actividad reciente", (a, b) => b.last_activity.localeCompare(a.last_activity)],
+  name: ["Nombre", (a, b) => a.name.localeCompare(b.name, "es")],
+  severity: ["Gravedad de los hallazgos", (a, b) => weight(b) - weight(a) || SORTS.recent[1](a, b)],
+};
+const home = { query: "", filter: "active", sort: "recent", group: "client" };
+const weight = (p) => Object.keys(SEVERITY).reduce((total, key, i) => total + (p.open[key] || 0) * 1000 ** (4 - i), 0);
+
+// ── Summaries ───────────────────────────────────────────────────────────────
+
+function scopeState(scope) {
+  const days = scope.expires_at && Math.ceil((new Date(scope.expires_at) - Date.now()) / 86400000);
+  if (!scope.expires_at) return { level: "warn", text: "Sin alcance", detail: scope.problem };
+  if (days <= 0) return { level: "bad", text: "Alcance vencido", detail: `Venció el ${dayOf(scope.expires_at)}` };
+  if (scope.problem) return { level: "bad", text: "Alcance no válido", detail: scope.problem };
+  if (days <= 7) return { level: "warn", text: `Vence en ${plural(days, "día", "días")}`, detail: `Autorizado hasta el ${dayOf(scope.expires_at)}` };
+  return { level: "good", text: "Alcance vigente", detail: `Autorizado hasta el ${dayOf(scope.expires_at)}` };
+}
+const pill = (level, text, detail) => h("span", { class: "pill " + level, title: detail },
+  icon({ good: "check", warn: "clock", bad: "alert" }[level]), text);
+const scopePill = (scope) => { const s = scopeState(scope); return pill(s.level, s.text, s.detail); };
+const runningPill = (n) => n > 0 && h("span", { class: "pill run" }, spinner(), `${n} en marcha`);
+
+const SEVERITY_MANY = { critical: ["crítica", "críticas"], high: ["alta", "altas"], medium: ["media", "medias"], low: ["baja", "bajas"], info: ["informativa", "informativas"] };
+// The worst severity in full and how many less severe findings are open.
+function severitySummary(open) {
+  const found = Object.keys(SEVERITY).filter((key) => open[key]);
+  if (!found.length) return null;
+  const rest = found.slice(1).reduce((total, key) => total + open[key], 0);
+  return h("span", { class: "worst", title: found.map((key) => plural(open[key], ...SEVERITY_MANY[key])).join(", ") },
+    h("span", { class: "badge sev-" + found[0] }, plural(open[found[0]], ...SEVERITY_MANY[found[0]])), rest > 0 && h("span", { class: "muted small" }, `+${rest}`));
+}
+function openTotal(projects) {
+  const open = {};
+  for (const p of projects) for (const [key, n] of Object.entries(p.open)) open[key] = (open[key] || 0) + n;
+  return open;
+}
+
+// "Acme", "ACME" and "acme " are the same client.
+function byClient(projects) {
+  const groups = new Map();
+  for (const p of projects) {
+    const key = plain(p.client);
+    if (!groups.has(key)) groups.set(key, { key, name: p.client, projects: [] });
+    groups.get(key).projects.push(p);
+  }
+  return [...groups.values()];
+}
+const alphabetical = (a, b) => a.name.localeCompare(b.name, "es");
+const clientNames = () => byClient(state.projects).map((c) => c.name).sort((a, b) => a.localeCompare(b, "es"));
+
+// The spelling already in use for a client, so its projects share one folder.
+const knownClient = (name) => clientNames().find((n) => plain(n) === plain(name)) || name;
+
+// Links inside the panel ask before losing unsaved text.
+const link = (hash, props, ...children) => h("a", { href: hash, ...props,
+  onclick: (event) => { if (leave()) { dirty = false; document.body.classList.remove("side-open"); } else event.preventDefault(); } }, children);
+const visit = (hash) => { if (leave()) { dirty = false; location.hash = hash; } };
+
+// ── Actions on projects and clients ─────────────────────────────────────────
+
+async function reloadState() {
+  state = await api("state");
+  renderTree();
+  if (!project) renderHome();
+}
+
+async function setArchived(p, archived) {
+  if (archived && p.running) throw new Error("Hay pruebas en marcha: espera a que terminen o detenlas antes de archivar.");
+  await api(`projects/${p.id}/archive`, { archived });
+  if (project && project.id === p.id) { project.archived = archived; render(); }
+  await reloadState();
+  toast(archived ? "Proyecto archivado. Sus datos se conservan." : "Proyecto activo de nuevo");
+}
+
+const guarded = (work) => () => busy(work).catch((error) => toast(error.message));
+const projectMenu = (p) => menu(`Acciones de ${p.name}`, () => [
+  ["Pruebas", () => visit(`#/${p.id}/tests`)], ["Resultados", () => visit(`#/${p.id}/results`)],
+  ["Informe", () => visit(`#/${p.id}/report`)], ["Datos y alcance", () => visit(`#/${p.id}/setup`)],
+  [p.archived ? "Sacar del archivo" : "Archivar", guarded(() => setArchived(p, !p.archived))]]);
+const clientMenu = (client) => menu(`Acciones de ${client.name}`, () => [
+  ["Nuevo proyecto", () => newProject(client.name)], ["Cambiar nombre del cliente", () => renameClient(client)]]);
+
+function newProject(clientName = "") {
+  if (!leave()) return;
+  const client = h("input", { required: true, maxlength: 120, list: "clients", value: clientName, autocomplete: "off" });
+  const name = h("input", { required: true, maxlength: 120, placeholder: "Ej.: Auditoría web 2026" });
+  openDialog(h("h2", {}, "Nuevo proyecto"), h("form", { onsubmit: act(async () => {
+    const { id } = await api("projects", { name: name.value, client: knownClient(client.value) });
+    dirty = false;
+    closeDialog();
+    state = await api("state");
+    location.hash = `#/${id}/setup`;
+  }) }, field("Cliente (elige uno o escribe uno nuevo)", client), h("datalist", { id: "clients" }, clientNames().map((n) => h("option", { value: n }))),
+  field("Nombre del proyecto (será el título del informe)", name),
+  h("div", { class: "row end" }, h("button", { type: "button", onclick: closeDialog }, "Cancelar"), h("button", { class: "primary" }, "Crear"))));
+  $("dialog").className = "narrow";
+  if (clientName) name.focus();
+}
+
+function renameClient(client) {
+  if (!leave()) return;
+  const all = state.projects.filter((p) => plain(p.client) === client.key);
+  const input = h("input", { required: true, maxlength: 120, value: client.name });
+  openDialog(h("h2", {}, "Cambiar nombre del cliente"),
+    h("p", { class: "muted" }, `Cambia en ${plural(all.length, "proyecto", "proyectos")} y en sus informes. Si ya existe otro cliente con ese nombre, se juntan.`),
+    h("form", { onsubmit: act(async () => {
+      const name = plain(input.value) === client.key ? input.value : knownClient(input.value);
+      for (const p of all) await api(`projects/${p.id}/details`, { client: name });
+      dirty = false;
+      closeDialog();
+      if (project) { project = await api("projects/" + project.id); render(); }
+      await reloadState();
+    }) }, field("Nombre", input),
+    h("div", { class: "row end" }, h("button", { type: "button", onclick: closeDialog }, "Cancelar"), h("button", { class: "primary" }, "Guardar"))));
+  $("dialog").className = "narrow";
+}
+
+// ── Side tree ───────────────────────────────────────────────────────────────
+
+let treeQuery = "";
+
+function renderSide() {
+  const mac = navigator.platform.startsWith("Mac");
+  fill($("side"), h("div", { class: "brand" }, link("#", {}, "Netspion"),
+    iconButton("cross", "Cerrar menú", () => document.body.classList.remove("side-open"), { class: "icon-only only-narrow" })),
+  h("button", { type: "button", class: "quick", onclick: openPalette }, icon("search"), h("span", { class: "grow" }, "Búsqueda rápida"), h("kbd", {}, mac ? "⌘ K" : "Ctrl K")),
+  h("div", { id: "side-home" }),
+  h("div", { class: "side-title" }, h("span", { class: "grow" }, "Clientes"), iconButton("plus", "Nuevo proyecto", () => newProject())),
+  h("div", { id: "side-filter" }, searchBox("Filtrar clientes", treeQuery, (value) => { treeQuery = value; renderTree(); })),
+  h("nav", { id: "tree", "aria-label": "Clientes y proyectos" }));
+  renderTree();
+}
+
+function treeLink(p) {
+  const scope = scopeState(p.scope), here = project && project.id === p.id;
+  return link(`#/${p.id}/${here ? tab : "tests"}`, { "aria-current": here ? "page" : null, "data-key": "tree-" + p.id, title: `${p.client} · ${p.name}` },
+    p.running ? spinner(`${p.running} en marcha`) : h("span", { class: "dot " + (p.archived ? "" : scope.level), role: "img", "aria-label": scope.text, title: scope.text }),
+    h("span", { class: "grow clip" }, p.name));
+}
+
+function renderTree() {
+  if (!$("tree")) return;
+  const active = state.projects.filter((p) => !p.archived), archived = state.projects.filter((p) => p.archived);
+  const running = state.projects.reduce((n, p) => n + p.running, 0);
+  document.title = (running ? `(${running}) ` : "") + (project ? `${project.details.name} · ` : "") + "Netspion";
+  fill($("side-home"), link("#", { "aria-current": project ? null : "page", "data-key": "tree-home" }, icon("home"), h("span", { class: "grow" }, "Todos los proyectos"),
+    running > 0 && h("span", { class: "count run", title: "Pruebas en marcha" }, String(running))));
+  $("side-filter").hidden = state.projects.length < 6;
+  const found = active.filter((p) => matches(treeQuery, p.client, p.name));
+  const clients = byClient(found).sort(alphabetical), searching = Boolean(treeQuery.trim());
+  const folder = (c) => fold((searching ? "find-" : "tree-") + c.key,
+    searching || clients.length <= 3 || c.projects.some((p) => p.running || (project && p.id === project.id)),
+    [icon("folder"), h("span", { class: "grow clip", title: c.name }, c.name),
+      c.projects.some((p) => p.running) && spinner("Pruebas en marcha"), h("span", { class: "count" }, String(c.projects.length))],
+    c.projects.sort(SORTS.recent[1]).map(treeLink));
+  fill($("tree"), clients.map(folder),
+    !clients.length && h("p", { class: "muted small pad" }, searching ? "Sin coincidencias." : "Todavía no hay proyectos."),
+    archived.length > 0 && !searching && h("div", { class: "side-end" }, fold("tree:archived", archived.some((p) => project && p.id === project.id),
+      [icon("archive"), h("span", { class: "grow" }, "Archivados"), h("span", { class: "count" }, String(archived.length))], archived.map(treeLink))));
+}
+
+// ── Home ────────────────────────────────────────────────────────────────────
+
+function renderHome() {
+  if (!state.projects.length) {
+    return fill($("main"), topbar(), temporaryNotice(), h("div", { class: "panel" }, empty("folder", "Crea tu primer proyecto",
+      "Cada proyecto reúne el alcance, las pruebas, los hallazgos y el informe. Los proyectos se guardan en la carpeta de su cliente.",
+      h("button", { class: "primary", type: "button", onclick: () => newProject() }, icon("plus"), "Nuevo proyecto"))));
+  }
+  const list = h("div", { id: "home-list" }), tiles = h("div", { id: "home-tiles", class: "tiles" }), filters = h("div", { id: "home-filters" });
+  const select = (key, label, items) => h("select", { "aria-label": label, title: label, value: home[key], onchange: (event) => { home[key] = event.target.value; fillHome(); } }, options(items));
+  fill($("main"), topbar(), h("div", { class: "head" }, h("h1", { class: "grow" }, "Proyectos"),
+    h("button", { class: "primary", type: "button", onclick: () => newProject() }, icon("plus"), "Nuevo proyecto")), temporaryNotice(), tiles,
+  h("div", { class: "toolbar" }, searchBox("Buscar cliente o proyecto", home.query, (value) => { home.query = value; fillHome(); }),
+    select("group", "Agrupar", { client: "Agrupar por cliente", none: "Sin agrupar" }),
+    select("sort", "Ordenar", Object.fromEntries(Object.entries(SORTS).map(([k, [label]]) => [k, label])))), filters, list);
+  fillHome();
+}
+
+const temporaryNotice = () => state.temporary && h("div", { class: "notice" }, icon("alert"), h("div", {}, h("strong", {}, "Los resultados están en una carpeta temporal. "),
+  `${state.results_root} puede borrarse al reiniciar. Para trabajo con clientes, define NETSPION_RESULTS_DIR en una carpeta permanente y vuelve a abrir el panel.`));
+
+function fillHome() {
+  if (!$("home-list")) return renderHome();
+  const active = state.projects.filter((p) => !p.archived), open = openTotal(active);
+  const running = state.projects.reduce((n, p) => n + p.running, 0), urgent = (open.critical || 0) + (open.high || 0);
+  const tile = (value, label, level) => h("div", { class: "tile " + (level || "") }, h("strong", {}, String(value)), h("span", {}, label));
+  fill($("home-tiles"), tile(byClient(active).length, "clientes"), tile(active.length, "proyectos activos"),
+    tile(running, "pruebas en marcha", running && "run"), tile(urgent, "hallazgos abiertos críticos o altos", urgent && "bad"));
+  const found = state.projects.filter((p) => matches(home.query, p.client, p.name));
+  fill($("home-filters"), chips("Mostrar", Object.fromEntries(Object.entries(FILTERS).map(([key, [label, test]]) => [key, [label, found.filter(test).length]])),
+    home.filter, (key) => { home.filter = key; fillHome(); }));
+  const shown = found.filter(FILTERS[home.filter][1]).sort(SORTS[home.sort][1]);
+  if (!shown.length) return fill($("home-list"), h("div", { class: "panel" }, empty("search", "No hay proyectos que mostrar", "Cambia la búsqueda o el filtro.")));
+  if (home.group === "none") return fill($("home-list"), h("div", { class: "panel flush" }, shown.map((p) => projectRow(p, true))));
+  const clients = byClient(shown), all = clients.length <= 5 || home.query.trim();
+  fill($("home-list"), clients.map((c, i) => h("section", { class: "client" },
+    fold(`home-${home.query.trim() ? "find" : home.filter}-${c.key}`, all || i < 2 || c.projects.some((p) => p.running),
+      [icon("folder"), h("span", { class: "grow clip" }, h("strong", {}, c.name), h("span", { class: "muted small" }, "  " + plural(c.projects.length, "proyecto", "proyectos"))),
+        runningPill(c.projects.reduce((n, p) => n + p.running, 0)), severitySummary(openTotal(c.projects))],
+      c.projects.map((p) => projectRow(p, false)), { class: "panel flush" }),
+    h("div", { class: "client-actions" }, iconButton("plus", `Nuevo proyecto de ${c.name}`, () => newProject(c.name)), clientMenu(c)))));
+}
+
+const projectRow = (p, client) => h("div", { class: "project" },
+  h("div", { class: "grow" }, link(`#/${p.id}/tests`, { class: "cover", "data-key": "row-" + p.id }, p.name),
+    h("div", { class: "muted small" }, [client && p.client, ago(p.last_activity), plural(p.tasks, "prueba", "pruebas"), plural(p.findings, "hallazgo", "hallazgos")].filter(Boolean).join(" · "))),
+  runningPill(p.running), severitySummary(p.open), p.archived ? h("span", { class: "pill" }, icon("archive"), "Archivado") : scopePill(p.scope), projectMenu(p));
+
+const topbar = () => h("div", { class: "topbar only-narrow" }, iconButton("menu", "Abrir menú", () => document.body.classList.add("side-open")),
+  h("span", { class: "grow" }, "Netspion"), iconButton("search", "Búsqueda rápida", openPalette));
+
+// ── Quick search (Ctrl+K) ───────────────────────────────────────────────────
+
+function paletteItems() {
+  const items = [];
+  const add = (section, text, detail, run, name) => items.push({ section, text, detail, run, name });
+  if (project) {
+    for (const [key, label] of Object.entries(TABS)) add("Este proyecto", label, "Ir a la sección", () => visit(`#/${project.id}/${key}`), "file");
+  }
+  for (const p of [...state.projects].sort((a, b) => a.archived - b.archived || SORTS.recent[1](a, b))) {
+    add("Proyectos", p.name, p.client + (p.archived ? " · archivado" : ""), () => visit(`#/${p.id}/tests`), "folder");
+  }
+  if (project) {
+    for (const phase of catalog.phases) for (const step of phase.steps) {
+      add("Configurar una prueba", step.title, phase.title.replace(/^\d+\. /, ""), () => { if (leave()) { dirty = false; return configure(step); } }, "tune");
+    }
+    for (const f of project.findings) add("Hallazgos", f.title, SEVERITY[f.severity], () => { if (leave()) { dirty = false; editFinding(f); } }, "alert");
+    for (const t of project.tasks.slice(0, 200)) add("Resultados", t.title, t.command, () => { if (leave()) { dirty = false; return openOutput(t.id); } }, "clock");
+  }
+  add("Acciones", "Nuevo proyecto", "", () => newProject(), "plus");
+  add("Acciones", "Todos los proyectos", "", () => visit("#"), "home");
+  return items;
+}
+
+function openPalette() {
+  if (document.querySelector("dialog[open]")) return;
+  document.body.classList.remove("side-open");
+  closeMenu();
+  const box = $("palette"), items = paletteItems();
+  let shown = [], at = 0;
+  const list = h("div", { id: "palette-list", role: "listbox", "aria-label": "Resultados de la búsqueda" });
+  const mark = () => {
+    list.querySelectorAll("[role=option]").forEach((node, i) => {
+      node.setAttribute("aria-selected", String(i === at));
+      if (i === at) node.scrollIntoView({ block: "nearest" });
+    });
+    input.setAttribute("aria-activedescendant", shown.length ? "option-" + at : "");
+  };
+  const pick = (item) => { box.close(); busy(async () => item.run()).catch((error) => toast(error.message)); };
+  const update = () => {
+    const query = input.value.trim(), counts = {};
+    shown = items.filter((item) => matches(query, item.text, item.detail) && (counts[item.section] = (counts[item.section] || 0) + 1) <= (query ? 8 : 5));
+    at = 0;
+    let section = "";
+    fill(list, shown.length ? shown.map((item, i) => [item.section !== section && h("div", { class: "palette-title", role: "presentation" }, section = item.section),
+      h("div", { role: "option", id: "option-" + i, onclick: () => pick(item), onmousemove: () => { if (at !== i) { at = i; mark(); } } },
+        icon(item.name), h("span", { class: "clip" }, item.text), h("span", { class: "muted small grow clip" }, item.detail))]) : h("p", { class: "muted pad" }, "Sin coincidencias."));
+    mark();
+  };
+  const input = h("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-list", "aria-label": "Búsqueda rápida",
+    placeholder: project ? "Proyecto, herramienta, resultado, hallazgo…" : "Cliente o proyecto…", autocomplete: "off", spellcheck: "false", oninput: update,
+    onkeydown: (event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") at = shown.length && (at + (event.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length;
+      else if (event.key === "Enter") { if (shown[at]) pick(shown[at]); } else return;
+      event.preventDefault();
+      mark();
+    } });
+  box.replaceChildren(h("div", { class: "palette-input" }, icon("search"), input, h("kbd", {}, "Esc")), list);
+  update();
+  box.showModal();
+  input.focus();
+}
+
+document.addEventListener("click", (event) => {
+  if (!event.target.closest("#side, .topbar, .menu, dialog")) document.body.classList.remove("side-open");
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") document.body.classList.remove("side-open");
+  if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") { event.preventDefault(); if (state && catalog) openPalette(); }
+});

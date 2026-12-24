@@ -29,6 +29,9 @@ class PhaseTests(unittest.TestCase):
         self.assertEqual(set(listed) | NOT_IN_PHASES, available)
         self.assertFalse(set(listed) & NOT_IN_PHASES)
 
+    def test_every_step_has_a_group(self):
+        self.assertEqual([step.action for step in STEPS if not step.group], [])
+
     def test_exploitation_is_never_part_of_an_automatic_run(self):
         for phase in PHASES:
             if phase.name in ("exploit", "post"):
@@ -130,6 +133,17 @@ class LaunchQueueTests(unittest.TestCase):
         self.assertEqual(self.queue.view("p")["waiting"], ["lento"])
         leave.set()
         self.wait(lambda: not self.queue.view("p")["waiting"])
+
+    def test_adding_more_keeps_the_limit_and_the_progress_count(self):
+        self.queue.add("p", [self.item(name) for name in "abc"])
+        self.wait(lambda: len(self.order) == 3 and not self.queue.view("p")["waiting"])
+        self.queue.add("p", [self.item(name) for name in "de"])
+        time.sleep(0.05)
+        view = self.queue.view("p", self.running)
+        self.assertEqual((self.order, view["done"], view["total"]), (["a", "b", "c"], 0, 5))
+        self.running.discard("a")
+        self.wait(lambda: self.order == ["a", "b", "c", "d"])
+        self.wait(lambda: self.queue.view("p", self.running)["done"] == 1)
 
     def test_the_queue_has_a_limit(self):
         with self.assertRaises(ValueError):

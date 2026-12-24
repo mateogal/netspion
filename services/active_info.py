@@ -29,7 +29,8 @@ from services.base import (
     required,
 )
 
-_NMAP_BASE = ["nmap", "-v", "--reason"]
+# Without a terminal Nmap only reports progress when asked to.
+_NMAP_BASE = ["nmap", "-v", "--reason", "--stats-every", "10s"]
 _SPEEDS = ("", "1", "2", "3", "4", "5")
 
 # Wildcards and categories also select scripts that crash services, guess

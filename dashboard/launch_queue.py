@@ -10,7 +10,7 @@ import itertools
 import threading
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, Collection
 
 from utils import run_task as rt
 
@@ -19,11 +19,16 @@ _MAX_QUEUED = 200
 _MAX_ERRORS = 50
 
 
+def _running() -> set[str]:
+    return {record.task_id for record in rt.list_processes() if record.status == "running"}
+
+
 @dataclass
 class _Project:
     waiting: deque = field(default_factory=deque)  # (label, launch)
     launching: list[str] = field(default_factory=list)  # label taken from waiting, not a task yet
     started: list[str] = field(default_factory=list)  # task ids still being watched
+    total: int = 0  # tests queued since the project was last idle
     errors: deque = field(default_factory=lambda: deque(maxlen=_MAX_ERRORS))
 
 
@@ -37,12 +42,16 @@ class LaunchQueue:
 
     def add(self, project_id: str, items: list[tuple[str, Callable]]) -> None:
         """Queue ``(label, launch)`` pairs; ``launch`` returns (task ids, errors)."""
+        running = _running()
         with self._changed:
             project = self._projects.setdefault(project_id, _Project())
             if len(project.waiting) + len(items) > _MAX_QUEUED:
                 raise ValueError("Hay demasiadas pruebas en espera")
-            if not project.waiting:
+            if not project.waiting and not project.launching:
                 project.errors.clear()
+                project.started = [task for task in project.started if task in running]
+                project.total = len(project.started)
+            project.total += len(items)
             project.waiting.extend(items)
             if self._thread is None:
                 self._thread = threading.Thread(target=self._work, name="launch-queue", daemon=True)
@@ -52,12 +61,18 @@ class LaunchQueue:
     def clear(self, project_id: str) -> None:
         with self._changed:
             if project_id in self._projects:
-                self._projects[project_id].waiting.clear()
+                project = self._projects[project_id]
+                project.total -= len(project.waiting)
+                project.waiting.clear()
 
-    def view(self, project_id: str) -> dict:
+    def view(self, project_id: str, running: Collection[str] = ()) -> dict:
+        """``running`` holds the ids of tasks still running, to count what is finished."""
         with self._changed:
             project = self._projects.get(project_id, _Project())
-            return {"waiting": project.launching + [label for label, _ in project.waiting], "errors": list(project.errors)}
+            waiting = project.launching + [label for label, _ in project.waiting]
+            active = sum(task in running for task in project.started)
+            return {"waiting": waiting, "errors": list(project.errors), "total": project.total,
+                    "done": max(0, project.total - len(waiting) - active)}
 
     def close(self) -> None:
         with self._changed:
@@ -65,7 +80,7 @@ class LaunchQueue:
             self._changed.notify()
 
     def _next(self) -> tuple[_Project, str, Callable] | None:
-        running = {record.task_id for record in rt.list_processes() if record.status == "running"}
+        running = _running()
         with self._changed:
             for project in self._projects.values():
                 project.started = [task for task in project.started if task in running]

@@ -20,7 +20,10 @@ import shlex
 import shutil
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -33,8 +36,8 @@ from utils import evidence, projects, run_task as rt
 from utils.scope import enforce
 
 STATIC = Path(__file__).with_name("static")
-_FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-          "/app.css": ("app.css", "text/css")}
+_FILES = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
+          **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in ("ui", "browse", "app")}}
 _MAX_BODY = 2 * 1024 * 1024
 _MAX_OUTPUT_LINES = 2000
 _APP_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
@@ -51,8 +54,22 @@ class ApiError(Exception):
 # ── Views of the data ────────────────────────────────────────────────────────
 
 
+def _step_of(record: rt.ProcessRecord) -> tuple[str, str]:
+    """Phase and title of a task; tasks from the CLI are matched by program."""
+    tool = Path(record.command[0]).name
+    steps = [(phase, step) for phase in PHASES for step in phase.steps]
+    found = [(p, s) for p, s in steps if f"{s.module}.{s.action}" == record.action]
+    if found:
+        return found[0][0].name, found[0][1].title
+    guess = next((p.name for p, s in steps if tool in REGISTRY[s.module].actions[s.action].tools), "")
+    return guess, tool
+
+
 def _task_view(record: rt.ProcessRecord) -> dict:
-    return {"id": record.task_id, "tool": Path(record.command[0]).name, "command": client_report.command_line(record),
+    phase, title = _step_of(record)
+    return {"action": record.action, "phase": phase, "title": title,
+            "progress": evidence.progress(record.public_dict(), rt.get_results_root()) if record.status == "running" else None,
+            "id": record.task_id, "tool": Path(record.command[0]).name, "command": client_report.command_line(record),
             "status": record.status, "returncode": record.returncode, "started_at": record.started_at,
             "ended_at": record.ended_at, "attached": record.project is None}
 
@@ -73,7 +90,7 @@ def _catalog() -> dict:
 
     def step_view(step) -> dict:
         action = REGISTRY[step.module].actions[step.action]
-        return {"module": step.module, "action": step.action, "title": step.title, "auto": step.auto, "note": step.note,
+        return {"module": step.module, "action": step.action, "title": step.title, "group": step.group, "auto": step.auto, "note": step.note,
                 "values": step.values, "requires": step.requires, "needs": [params[step.module][n] for n in action.needs],
                 "accepts": [params[step.module][n] for n in action.accepts],
                 "tools": len(action.tools), "missing": [tool for tool in action.tools if tool in missing]}
@@ -85,20 +102,51 @@ def _catalog() -> dict:
 
 def _project_view(project_id: str, queue: LaunchQueue) -> dict:
     data = projects.load(project_id)
-    return {"id": data["id"], "details": data["details"], "scope": projects.get_scope(project_id),
-            "tasks": [_task_view(r) for r in projects.tasks(project_id)], "evidence": data["evidence"],
+    tasks = projects.tasks(project_id)
+    return {"id": data["id"], "archived": data.get("archived", False), "details": data["details"], "scope": projects.get_scope(project_id),
+            "tasks": [_task_view(r) for r in tasks], "evidence": data["evidence"],
             "findings": client_report.ordered_findings(data), "pending": client_report.pending(data),
-            "queue": queue.view(project_id)}
+            "queue": queue.view(project_id, {r.task_id for r in tasks if r.status == "running"})}
+
+
+@lru_cache(maxsize=512)
+def _scope_of(project_id: str, _version: tuple, _minute: int) -> dict:
+    """The verdict changes with the file and with time, so it is kept for a minute at most."""
+    return projects.get_scope(project_id)
+
+
+def _scope_verdict(project_id: str) -> dict:
+    try:
+        info = projects.scope_path(project_id).stat()
+        version = (str(rt.get_results_root()), info.st_mtime_ns, info.st_size)
+    except OSError:
+        return projects.get_scope(project_id)
+    return _scope_of(project_id, version, int(time.time() // 60))
+
+
+def _summary(project: dict, own: dict[str | None, list[rt.ProcessRecord]]) -> dict:
+    """What the project list shows, without opening the project."""
+    attached = set(project["attached"])
+    tasks = own.get(project["id"], []) + [r for r in own.get(None, []) if r.task_id in attached]
+    scope = _scope_verdict(project["id"])
+    opened = [f["severity"] for f in project["findings"] if f["status"] == "open"]
+    return {"id": project["id"], "name": project["details"]["name"], "client": project["details"]["client"],
+            "archived": project.get("archived", False), "created_at": project["created_at"],
+            "last_activity": max([project["created_at"], *(r.started_at for r in tasks)]),
+            "tasks": len(tasks), "running": sum(r.status == "running" for r in tasks),
+            "findings": len(project["findings"]), "open": {s: opened.count(s) for s in projects.SEVERITIES if s in opened},
+            "scope": {"problem": scope["problem"], "expires_at": scope["expires_at"]}}
 
 
 def _state() -> dict:
     root = rt.get_results_root().absolute()
+    own: dict[str | None, list[rt.ProcessRecord]] = {}
+    for record in rt.list_processes():
+        own.setdefault(record.project, []).append(record)
     return {
         "results_root": str(root),
         "temporary": root.is_relative_to("/tmp") or root.is_relative_to(Path(tempfile.gettempdir()).absolute()),
-        "projects": [{"id": p["id"], "name": p["details"]["name"], "client": p["details"]["client"],
-                      "created_at": p["created_at"], "findings": len(p["findings"])}
-                     for p in projects.list_projects()],
+        "projects": [_summary(project, own) for project in projects.list_projects()],
     }
 
 
@@ -161,7 +209,7 @@ def _plan(project_id: str, body: dict) -> dict:
 
 def _launch(project_id: str, body: dict) -> tuple[list[str], list[str]]:
     module, action, params = _action(body)
-    context = projects.context(project_id)
+    context = replace(projects.context(project_id), action=f"{module.name}.{action.name}")
     directory = projects.results_directory(project_id, module.name)
     commands = action.plan(params, directory)
     argvs = [command.argv for command in commands]
@@ -236,6 +284,7 @@ def _create(body: dict) -> dict:
 _TASK_POSTS = {"run": _run, "stop": _stop, "plan": _plan}
 _PROJECT_POSTS = {
     "details": lambda pid, body: projects.update_details(pid, body),
+    "archive": lambda pid, body: projects.set_archived(pid, body.get("archived")),
     "scope": lambda pid, body: projects.set_scope(pid, body),
     "attach": lambda pid, body: projects.attach(pid, body.get("task_ids")),
     "evidence": lambda pid, body: projects.set_evidence(pid, body.get("items")),

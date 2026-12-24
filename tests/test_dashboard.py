@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 from dashboard import server as web
@@ -76,8 +77,14 @@ class DashboardTests(_cases.ProjectCase):
                 self.assertGreaterEqual(self.request("GET", path)[0], 400)
 
     def test_page_script_never_parses_untrusted_html(self):
-        script = (web.STATIC / "app.js").read_text(encoding="utf-8")
-        self.assertIsNone(re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b", script))
+        scripts = sorted(web.STATIC.glob("*.js"))
+        page = (web.STATIC / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(sorted(re.findall(r'src="/([\w.]+)"', page)), [path.name for path in scripts])
+        for path in scripts:
+            with self.subTest(script=path.name):
+                self.assertEqual(self.request("GET", f"/{path.name}")[0], 200)
+                self.assertIsNone(re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b",
+                                            path.read_text(encoding="utf-8")))
 
     def test_out_of_scope_and_invalid_launches_are_refused(self):
         self.scope()
@@ -90,6 +97,43 @@ class DashboardTests(_cases.ProjectCase):
                     self.assertEqual(code, status)
                     self.assertIn(text, body["error"])
             popen.assert_not_called()
+
+    def test_page_scripts_do_not_declare_the_same_name_twice(self):
+        # They share one global scope, where a repeated name stops the whole script.
+        names = [name for path in web.STATIC.glob("*.js") for name in re.findall(
+            r"^(?:async )?(?:function|const|let) (\w+)", path.read_text(encoding="utf-8"), re.MULTILINE)]
+        self.assertEqual(sorted({name for name in names if names.count(name) > 1}), [])
+
+    def test_the_project_list_summarizes_each_project_and_archiving_keeps_its_data(self):
+        self.scope()
+        projects.save_finding(self.id, {"title": "Uno", "severity": "high"})
+        projects.save_finding(self.id, {"title": "Dos", "severity": "low", "status": "fixed"})
+        code, _ = self.request("POST", f"/api/projects/{self.id}/archive", {"archived": True})
+        self.assertEqual(code, 200)
+        summary = self.request("GET", "/api/state")[1]["projects"][0]
+        self.assertEqual((summary["archived"], summary["findings"], summary["open"], summary["running"], summary["scope"]["problem"]),
+                         (True, 2, {"high": 1}, 0, ""))
+        self.assertEqual(self.request("POST", f"/api/projects/{self.id}/archive", {"archived": "no"})[0], 400)
+        self.assertEqual(self.request("POST", f"/api/projects/{self.id}/archive", {"archived": False})[0], 200)
+        self.assertFalse(projects.load(self.id)["archived"])
+        self.assertEqual(len(projects.load(self.id)["findings"]), 2)
+
+    def test_tasks_show_their_phase_title_and_progress(self):
+        self.scope()
+        code = "import time; print('Connect Scan Timing: About 41.50% done; ETC', flush=True); time.sleep(60)"
+        context = replace(projects.context(self.id), action="active_info.syn_port_scan")
+        with patch("utils.scope.enforce"):
+            record = rt.runBackground([sys.executable, "-c", code], context=context)
+        try:
+            deadline, task = time.monotonic() + 15, {}
+            while time.monotonic() < deadline and not (task.get("progress") or {}).get("percent"):
+                time.sleep(0.05)
+                task = self.request("GET", f"/api/projects/{self.id}")[1]["tasks"][0]
+            self.assertEqual((task["phase"], task["title"], task["progress"]["percent"]), ("scan", "Puertos TCP (Nmap SYN)", 41.5))
+        finally:
+            rt.endProcess(record.task_id)
+        task = self.request("GET", f"/api/projects/{self.id}")[1]["tasks"][0]
+        self.assertIsNone(task["progress"])
 
     def test_catalog_covers_the_phases(self):
         status, body = self.request("GET", "/api/catalog")
@@ -116,7 +160,7 @@ class DashboardTests(_cases.ProjectCase):
         self.assertEqual(status, 200)
         self.assertEqual(launch.call_args.args[0],
                          ["nuclei", "-u", "http://lab.htb/", "-tags", "a b", "-H", "X-Key: fixture-secret"])
-        self.assertEqual(launch.call_args.kwargs["context"], projects.context(self.id))
+        self.assertEqual(launch.call_args.kwargs["context"], replace(projects.context(self.id), action="web.nuclei"))
         with patch.object(rt.subprocess, "Popen") as popen:
             for commands, code, text in ((["nmap 192.0.2.1"], 400, "empezar por nuclei"), (["nuclei 'x"], 400, "comillas"),
                                          ([""], 400, "empezar por"), ([], 400, "no válidos"), ("nuclei", 400, "no válidos"),

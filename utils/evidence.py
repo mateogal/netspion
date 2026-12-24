@@ -53,6 +53,10 @@ _ERASE = re.compile(r"\x1b\[2K")
 _FFUF_PROGRESS = re.compile(r"^(?::: Progress: \[\d+/\d+\] :: Job \[\d+/\d+\] ::.*?:: Errors: \d+ ::)+(?=.)")
 
 
+# Written by --stats-every: progress for the panel, noise in a report.
+_NMAP_STATS = re.compile(r"Stats: \d+:\d\d:\d\d elapsed; |[\w /-]+ Timing: About \d+\.\d+% done")
+
+
 def clean(line: str) -> str:
     """Text as a terminal would leave it: no escapes, last state of progress lines."""
     line = _ANSI.sub("", _ERASE.sub("\r", line)).rstrip("\r\n").rsplit("\r", 1)[-1]
@@ -61,10 +65,38 @@ def clean(line: str) -> str:
     return line if len(line) <= MAX_LINE else line[:MAX_LINE] + " […]"
 
 
+# How tools report their own progress. Nmap counts each stage separately.
+_PROGRESS = re.compile(r"About (?P<percent>\d+(?:\.\d+)?)% done"
+                       r"|Progress: \[?(?P<done>\d+)(?: / |/)(?P<total>\d+)")
+_TAIL = 8192
+
+
+def progress(record: dict[str, Any], results_root: Path) -> dict[str, Any]:
+    """Last line a running task printed and the percentage it reported, if any."""
+    percent, last = None, ""
+    for stream in ("stderr", "stdout"):  # stdout wins when both have text
+        handle = open_log(record, stream, results_root)
+        if handle is None:
+            continue
+        with handle:
+            size = handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, size - _TAIL))
+            text = _ANSI.sub("", handle.read(_TAIL).decode("utf-8", errors="replace"))
+        for match in _PROGRESS.finditer(text):
+            if match["percent"]:
+                percent = float(match["percent"])
+            elif int(match["total"]):
+                percent = 100 * int(match["done"]) / int(match["total"])
+        lines = [line for line in map(clean, text.replace("\r", "\n").split("\n")) if line.strip()]
+        last = lines[-1].strip()[:200] if lines else last
+    return {"percent": None if percent is None else round(min(percent, 100.0), 1), "line": last}
+
+
 def read_lines(record: dict[str, Any], stream: str, first: int, last: int,
                results_root: Path) -> tuple[list[str], bool] | None:
     """Return lines ``first``..``last`` (from 1) and whether more follow.
 
+    Nmap's progress reports are skipped and do not count as lines.
     None means the log is missing or is not a file this task owns.
     """
     handle = open_log(record, stream, results_root)
@@ -77,9 +109,12 @@ def read_lines(record: dict[str, Any], stream: str, first: int, last: int,
             if not raw:
                 return lines, False
             scanned += len(raw)
+            text = clean(raw.decode("utf-8", errors="replace"))
+            if _NMAP_STATS.match(text):
+                continue
             number += 1
             if number > last:
                 return lines, True
             if number >= first:
-                lines.append(clean(raw.decode("utf-8", errors="replace")))
+                lines.append(text)
     return lines, True
