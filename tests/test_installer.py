@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -98,11 +99,34 @@ class InstallerFilesTests(unittest.TestCase):
                 self.assertEqual(self.bash('"$@"', command, *arguments).stdout.strip(), f"{ROOT}|{results}|{expected}")
         self.assertIn("|/elsewhere|", self.bash('"$@"', command, NETSPION_RESULTS_DIR="/elsewhere").stdout)
         self.assertEqual(self.bash('"$@"', command, "help").returncode, 0)
-        # Without the package it explains what to do instead of touching any service.
-        if shutil.which("bloodhound-setup") is None:
-            missing = self.bash('"$@"', command, "bloodhound")
-            self.assertEqual(missing.returncode, 1)
-            self.assertIn("no está instalado", missing.stderr)
+
+    @unittest.skipIf(shutil.which("bloodhound-setup"), "BloodHound is installed here")
+    def test_bloodhound_uses_containers_only_outside_kali(self):
+        command, release, log = self.configured(), self.home / "os-release", self.home / "calls"
+        engine = self.home / "engine"  # a stand-in: no real container is ever started or removed
+        engine.write_text(f'#!/bin/sh\necho "$*" >>"{log}"\n[ "$1" != run ]\n', encoding="utf-8")
+        engine.chmod(0o755)
+        environment = {"NETSPION_OS_RELEASE": str(release), "NETSPION_CONTAINERS": str(engine)}
+
+        release.write_text("ID=kali\n", encoding="utf-8")
+        missing = self.bash('"$@"', command, "bloodhound", **environment)
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("no está instalado", missing.stderr)
+        self.assertFalse(log.exists())
+
+        release.write_text("ID=debian\n", encoding="utf-8")
+        with socket.socket() as probe:
+            if probe.connect_ex(("127.0.0.1", 8080)) == 0:
+                self.skipTest("port 8080 is in use")
+        failed = self.bash('"$@"', command, "bloodhound", **environment)
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn("No arrancó", failed.stderr)
+        calls, settings = log.read_text(), self.home / ".local/share/netspion/bloodhound.env"
+        self.assertEqual(re.findall(r" -p (\S+)", calls), ["127.0.0.1:8080:8080"])
+        self.assertEqual(settings.stat().st_mode & 0o777, 0o600)
+        secrets = re.findall(r"^(?:POSTGRES_PASSWORD|bhe_default_admin_password)=(.+)$", settings.read_text(), re.MULTILINE)
+        self.assertEqual(len(secrets), 2)
+        self.assertFalse(any(secret in calls + failed.stdout + failed.stderr for secret in secrets))
 
     def test_repeating_keeps_the_configuration_and_uninstalling_keeps_the_results(self):
         self.configured()

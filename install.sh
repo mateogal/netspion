@@ -503,7 +503,7 @@ stop_bloodhound() {
 bloodhound() {
   local url=http://127.0.0.1:8080 tries=0
   if ! command -v bloodhound-setup >/dev/null; then
-    grep -qs '^ID=.*kali' /etc/os-release && leave "BloodHound no está instalado. Instálalo con: bash $APP/install.sh"
+    grep -qs '^ID=.*kali' "${NETSPION_OS_RELEASE:-/etc/os-release}" && leave "BloodHound no está instalado. Instálalo con: bash $APP/install.sh"
     contained_bloodhound "$@"; return
   fi
   [ -d /run/systemd/system ] || leave "BloodHound necesita systemd. En WSL, ejecuta en Windows: wsl --terminate ${WSL_DISTRO_NAME:-kali-linux}"
