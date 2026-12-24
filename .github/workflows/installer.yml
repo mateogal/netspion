@@ -29,6 +29,10 @@ jobs:
           su - ana -c 'netspion check'
           su - ana -c 'bash /tmp/install.sh --yes --no-start' | tee /tmp/again
           grep -q 'No falta ninguno' /tmp/again
+      - name: Add the tools of the console
+        run: |
+          su - ana -c 'bash /tmp/install.sh --full --yes --no-start'
+          su - ana -c 'netspion check'
       - name: The installed command opens the panel
         run: |
           su - ana -c 'timeout 20 netspion --port 8791 > panel.log 2>&1 &'
