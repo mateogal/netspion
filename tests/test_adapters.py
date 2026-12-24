@@ -74,7 +74,8 @@ class WebAdapterTests(unittest.TestCase):
                 shell.do_nuclei("")
             command = shell.run.call_args.args[0]
             self.assertEqual(command[-2:], ["-t", str(templates)])
-            self.assertFalse(any("~" in part for part in command))
+            # Not "anywhere": Windows short paths such as RUNNER~1 contain one too.
+            self.assertFalse(any(part.startswith("~") for part in command))
 
 
 class OsintAdapterTests(unittest.TestCase):
