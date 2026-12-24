@@ -35,7 +35,7 @@ contenedores ni repositorios de Kali, que podrían dañar tu sistema:
 | --- | --- |
 | Versión publicada en GitHub, comprobando su SHA-256 | Nuclei, httpx, Katana, Subfinder, ffuf, Gobuster, Amass, gau, Gitleaks, Findomain, Assetfinder |
 | Python, cada una en su entorno | theHarvester, dnsrecon, wafw00f, Sublist3r, sqlmap, Impacket, NetExec, Certipy, BloodHound CE (recolector), enum4linux-ng, ldapdomaindump, Crowbar, hashID |
-| Repositorio de cada proyecto | Commix, Responder, enum4linux, lbd, SearchSploit, hash-identifier, SecLists |
+| Repositorio de cada proyecto | Commix, Responder, enum4linux, lbd, SearchSploit, hash-identifier, SecLists, WhatWeb (menos en Fedora) y dnsenum (en Arch) |
 | RubyGems | WPScan |
 | Repositorio firmado de Rapid7 | Metasploit (en Arch, el paquete de la distribución) |
 

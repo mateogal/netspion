@@ -228,7 +228,8 @@ class Installer:
         if requirements:
             interpreter = self.environment(name, "3.12", ["-r", str(folder / requirements)]) / interpreter
         if name == "whatweb":
-            settings = self.gems("addressable", "json")
+            # Recent versions of Ruby no longer include the last three.
+            settings = self.gems("addressable", "json", "getoptlong", "resolv-replace", "cgi")
         if name == "dnsenum":  # only where the distribution has neither the tool nor these modules
             modules = self.root / "perl"
             self.run("cpanm", "-q", "--notest", "-L", modules, "String::Random", "Net::Netmask")
@@ -237,6 +238,8 @@ class Installer:
             config = folder / ".searchsploit_rc"
             config.write_text(config.read_text(encoding="utf-8").replace('"/opt/exploitdb"', f'"{folder}"'), encoding="utf-8")
         self.wrap(name, interpreter, folder / program, **settings)
+        if name == "whatweb":
+            self.run(self.bin / name, "--version", timeout=60)
 
     def gems(self, *names: str) -> dict[str, Path]:
         folder = self.root / "ruby"

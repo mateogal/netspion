@@ -109,3 +109,15 @@ después de arrancar (redirecciones, crawling, consolas de Metasploit o SQL),
 las herramientas lanzadas fuera de Netspion, el AP propio ni los accesos web del
 navegador. Tampoco aplica la sección constraints. Autorizar un objetivo en el
 archivo no sustituye al permiso escrito de su propietario.
+
+## Origen de las herramientas instaladas
+
+`install_tools.py` no usa root y escribe solo en la carpeta de Netspion. De los programas
+publicados en GitHub comprueba el SHA-256 que publica el proyecto, o uno fijado en el código
+si no publica ninguno; si no coincide, no instala nada. Esa suma detecta una descarga
+alterada o incompleta, no una cuenta de GitHub comprometida. Los paquetes de PyPI, RubyGems y
+CPAN y los repositorios git dependen de HTTPS y de sus autores. La clave de Metasploit se
+compara con su huella antes de añadir su repositorio.
+
+BloodHound fuera de Kali publica solo `127.0.0.1:8080`; sus bases de datos no son accesibles
+desde la red y sus claves son aleatorias, en `bloodhound.env` con permisos `600`.
