@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
-import subprocess
 
 from utils import run_task as rt
 from cmd2 import CommandSet, with_default_category
@@ -13,10 +12,7 @@ from cmd2 import CommandSet, with_default_category
 class UtilsCommandSet(CommandSet):
     def do_clear(self, arg):
         "Clear screen"
-        if os.name == "nt":
-            subprocess.run(["cmd", "/c", "cls"], check=False)
-        else:
-            subprocess.run(["clear"], check=False)
+        self._cmd.poutput("\033[2J\033[H", end="")
 
     def do_check_processes(self, arg):
         "Show processes status"

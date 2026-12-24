@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import time
+import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Sequence
 
 from . import string_format as sf
+from .storage import atomic_write, contained_path, private_directory, private_open
 
 
 def _default_results_root() -> Path:
@@ -47,6 +49,15 @@ _SENSITIVE_FLAGS = {
     "-hashes",
     "--cookie",
     "--data",
+    "-h",  # netexec/crackmapexec -H (matched case-insensitively)
+    "--pw-nt-hash",
+    "--api-key",
+    "--token",
+    "--access-token",
+    "--authorization",
+    "--header",
+    "--headers",
+    "-H",
 }
 _NTLM_RE = re.compile(r"(?i)(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])")
 
@@ -64,6 +75,7 @@ class ProcessRecord:
     returncode: int | None = None
     ended_at: str | None = None
     process_start_marker: str | None = None
+    supervised: bool = False
     _process: subprocess.Popen | None = field(default=None, repr=False, compare=False)
     _stdout_handle: object | None = field(default=None, repr=False, compare=False)
     _stderr_handle: object | None = field(default=None, repr=False, compare=False)
@@ -81,11 +93,47 @@ class ProcessRecord:
             "returncode": self.returncode,
             "ended_at": self.ended_at,
             "process_start_marker": self.process_start_marker,
+            "supervised": self.supervised,
         }
 
 
-# Kept public for backwards compatibility. Keys are operating-system PIDs.
-PROCS: dict[int, ProcessRecord] = {}
+# Task identity must not collapse when the OS reuses a PID.
+PROCS: dict[str, ProcessRecord] = {}
+_LIFECYCLE_LOCK = threading.RLock()
+_CLEANUP_CALLBACKS: dict[str, list] = {}
+
+
+def register_cleanup(task_id: str, callback) -> None:
+    """Run an idempotent resource rollback when a task reaches a final state."""
+    with _LIFECYCLE_LOCK:
+        record = PROCS.get(task_id)
+        if record is None:
+            raise ValueError("Cleanup requires a task owned by this session")
+        _CLEANUP_CALLBACKS.setdefault(task_id, []).append(callback)
+    _refresh(record)
+
+
+def _run_cleanup(record: ProcessRecord) -> None:
+    if record.status == "running":
+        return
+    with _LIFECYCLE_LOCK:
+        callbacks = _CLEANUP_CALLBACKS.pop(record.task_id, [])
+    for callback in callbacks:
+        try:
+            callback()
+        except Exception as exc:
+            print(sf.fail(f"Task cleanup failed ({type(exc).__name__}); use restore_network to retry."))
+
+
+def _watch_process(record: ProcessRecord) -> None:
+    while record.status == "running":
+        try:
+            _refresh(record)
+        except OSError:
+            # The live Popen still owns the process even if metadata storage
+            # temporarily fails. Never terminate a tool on a logging error.
+            pass
+        time.sleep(0.2)
 
 
 def _utc_now() -> str:
@@ -95,6 +143,8 @@ def _utc_now() -> str:
 def _validate_command(command: Sequence[object]) -> list[str]:
     if isinstance(command, (str, bytes)) or not isinstance(command, Sequence):
         raise TypeError("command must be a non-empty argv sequence, not a shell string")
+    if any(not isinstance(part, (str, os.PathLike, int, float)) for part in command):
+        raise TypeError("argv elements must be strings, paths or numbers (no nested sequences)")
     argv = [os.fspath(part) if isinstance(part, os.PathLike) else str(part) for part in command]
     if not argv or not argv[0].strip():
         raise ValueError("command must contain an executable")
@@ -103,7 +153,7 @@ def _validate_command(command: Sequence[object]) -> list[str]:
     return argv
 
 
-def _redact_command(command: Sequence[str]) -> list[str]:
+def redact_command(command: Sequence[str]) -> list[str]:
     redacted: list[str] = []
     hide_next = False
     for part in command:
@@ -120,8 +170,28 @@ def _redact_command(command: Sequence[str]) -> list[str]:
             redacted.append(part.split("=", 1)[0] + "=<redacted>")
             continue
         # NTLM material is often embedded in DOMAIN/user%:HASH strings.
-        redacted.append(_NTLM_RE.sub("<redacted>", part))
+        part = _NTLM_RE.sub("<redacted>", part)
+        part = re.sub(r"(://)[^/@\s]+@", r"\1<redacted>@", part)
+        if "://" not in part:
+            # Impacket target form DOMAIN/user:password@host; split at the
+            # final @ because passwords may themselves contain @ or /.
+            prefix, separator, host = part.rpartition("@")
+            if separator and ":" in prefix:
+                identity = prefix.split(":", 1)[0]
+                part = identity + ":<redacted>@" + host
+        part = re.sub(r"(?i)([?&](?:token|password|api[_-]?key|access_token)=)[^&#]*", r"\1<redacted>", part)
+        part = re.sub(r"(?i)(authorization[:=]\s*).+", r"\1<redacted>", part)
+        # SMB-style DOMAIN/user%password credentials.
+        part = re.sub(r"(%).+", r"\1<redacted>", part) if "/" in part else part
+        redacted.append(part)
     return redacted
+
+
+_redact_command = redact_command  # compatibility for old integrations
+
+
+def format_command(command: Sequence[str]) -> str:
+    return shlex.join(redact_command(command))
 
 
 def _safe_stem(executable: str) -> str:
@@ -130,35 +200,31 @@ def _safe_stem(executable: str) -> str:
 
 
 def _task_paths(command: Sequence[str], save_path: str | os.PathLike | None) -> tuple[str, Path, Path]:
-    directory = Path(save_path) if save_path else PROCESS_DIR
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    try:
-        directory.chmod(0o700)
-    except OSError:
-        pass
+    root = private_directory(get_results_root())
+    directory = contained_path(Path(save_path) if save_path else PROCESS_DIR, root)
+    for component in (*reversed(directory.parents), directory):
+        if component.is_relative_to(root):
+            private_directory(component)
     task_id = f"{datetime.now().strftime('%Y%m%dT%H%M%S')}-{_safe_stem(command[0])}-{uuid.uuid4().hex[:8]}"
     return task_id, directory / f"{task_id}.out.log", directory / f"{task_id}.err.log"
 
 
 def _metadata_path(record: ProcessRecord) -> Path:
-    return Path(record.stdout_path).with_name(f"{record.task_id}.json")
+    return PROCESS_DIR / f"{record.task_id}.json"
 
 
 def _write_metadata(record: ProcessRecord) -> None:
     path = _metadata_path(record)
-    temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(record.public_dict(), indent=2), encoding="utf-8")
-    temporary.replace(path)
-    try:
-        path.chmod(0o600)
-    except OSError:
-        pass
+    contained_path(path, get_results_root())
+    atomic_write(path, json.dumps(record.public_dict(), indent=2))
 
 
 def _linux_start_marker(pid: int) -> str | None:
     try:
         # Field 22 in /proc/<pid>/stat disambiguates PID reuse.
-        return Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").split()[21]
+        content = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        # comm (field 2) may itself contain spaces and parentheses.
+        return content.rsplit(")", 1)[1].split()[19]
     except (OSError, IndexError):
         return None
 
@@ -166,17 +232,8 @@ def _linux_start_marker(pid: int) -> str | None:
 def _pid_matches(pid: int, marker: str | None) -> bool:
     if pid <= 0:
         return False
-    if sys.platform.startswith("linux") and marker:
-        return _linux_start_marker(pid) == marker
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
+    # A persisted PID without a platform identity is never authority to signal.
+    return bool(sys.platform.startswith("linux") and marker and _linux_start_marker(pid) == marker)
 
 
 def _close_handles(record: ProcessRecord) -> None:
@@ -186,6 +243,15 @@ def _close_handles(record: ProcessRecord) -> None:
 
 
 def _refresh(record: ProcessRecord) -> ProcessRecord:
+    try:
+        with _LIFECYCLE_LOCK:
+            return _refresh_unlocked(record)
+    finally:
+        # Releasing resources must not depend on successfully persisting status.
+        _run_cleanup(record)
+
+
+def _refresh_unlocked(record: ProcessRecord) -> ProcessRecord:
     if record.status != "running":
         return record
     if record._process is not None:
@@ -196,9 +262,11 @@ def _refresh(record: ProcessRecord) -> ProcessRecord:
     elif _pid_matches(record.pid, record.process_start_marker):
         return record
     else:
-        # Return codes are not recoverable after restarting Netspion.
-        record.returncode = record.returncode
-    record.status = "completed" if record.returncode in (0, None) else "failed"
+        # Do not invent a successful exit after losing an observable process.
+        record.status = "unknown"
+    if record.status != "unknown":
+        record.status = ("completed" if record.returncode == 0 else
+                         "terminated" if record.returncode is not None and record.returncode < 0 else "failed")
     record.ended_at = record.ended_at or _utc_now()
     _close_handles(record)
     _write_metadata(record)
@@ -240,6 +308,9 @@ def _register_process(
     stderr_path: Path,
     stdout_handle=None,
     stderr_handle=None,
+    *,
+    watch: bool = True,
+    supervised: bool = False,
 ) -> ProcessRecord:
     record = ProcessRecord(
         task_id=task_id,
@@ -250,25 +321,48 @@ def _register_process(
         stdout_path=str(stdout_path),
         stderr_path=str(stderr_path),
         process_start_marker=_linux_start_marker(process.pid),
+        supervised=supervised,
         _process=process,
         _stdout_handle=stdout_handle,
         _stderr_handle=stderr_handle,
     )
-    PROCS[process.pid] = record
+    PROCS[record.task_id] = record
     _write_metadata(record)
     print(
         f"Task: {record.task_id} || PID: {record.pid} || "
         f"Command: {shlex.join(record.command)} || {sf.info('STARTED')}"
     )
     print(f"Logs: {record.stdout_path} | {record.stderr_path}")
+    if watch:
+        threading.Thread(target=_watch_process, args=(record,), daemon=True,
+                         name=f"netspion-{record.task_id}").start()
     return record
 
 
-def _start_background(command: Sequence[object], save_path=None) -> ProcessRecord:
+def _working_directory(cwd: str | os.PathLike | None) -> str | None:
+    if cwd is None:
+        return None
+    try:
+        directory = Path(cwd).expanduser().resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("Working directory must exist and be accessible") from exc
+    if not directory.is_dir():
+        raise ValueError("Working directory must be an existing directory")
+    return str(directory)
+
+
+def _start_background(command: Sequence[object], save_path=None, *, cwd=None) -> ProcessRecord:
+    if os.name != "nt" and sys.platform.startswith("linux"):
+        return _start_worker(command, save_path, cwd=cwd, mode="background")
     argv = _validate_command(command)
+    working_directory = _working_directory(cwd)
     task_id, stdout_path, stderr_path = _task_paths(argv, save_path)
-    stdout_handle = stdout_path.open("a", encoding="utf-8", errors="replace", buffering=1)
-    stderr_handle = stderr_path.open("a", encoding="utf-8", errors="replace", buffering=1)
+    stdout_handle = private_open(stdout_path)
+    try:
+        stderr_handle = private_open(stderr_path)
+    except BaseException:
+        stdout_handle.close()
+        raise
     try:
         process = subprocess.Popen(
             argv,
@@ -276,23 +370,51 @@ def _start_background(command: Sequence[object], save_path=None) -> ProcessRecor
             stderr=stderr_handle,
             stdin=subprocess.DEVNULL,
             text=True,
+            cwd=working_directory,
             **_popen_session_kwargs(),
         )
     except Exception:
         stdout_handle.close()
         stderr_handle.close()
         raise
-    return _register_process(
-        process, argv, "background", task_id, stdout_path, stderr_path, stdout_handle, stderr_handle
-    )
+    try:
+        return _register_process(
+            process, argv, "background", task_id, stdout_path, stderr_path, stdout_handle, stderr_handle
+        )
+    except BaseException:
+        # Registration is part of starting a task. Never leave an unregistered
+        # tool running if metadata cannot be created or the launch is interrupted.
+        PROCS.pop(task_id, None)
+        try:
+            if process.poll() is None:
+                try:
+                    if os.name == "nt":
+                        process.terminate()
+                    else:
+                        os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    if os.name == "nt":
+                        process.kill()
+                    else:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=2.0)
+        finally:
+            stdout_handle.close()
+            stderr_handle.close()
+        raise
 
 
-def _terminal_command(script: str) -> list[str]:
+def _terminal_command(worker_argv: Sequence[str]) -> list[str]:
+    """Build an emulator argv; the tool itself is transferred over private IPC."""
+    if not sys.platform.startswith("linux"):
+        raise RuntimeError("Terminal mode requires Kali/Linux; use exec_mode background on this platform")
     configured = os.environ.get("NETSPION_TERMINAL")
     if configured:
         candidates = [configured]
-    elif os.name == "nt":
-        candidates = ["wt.exe", "powershell.exe", "cmd.exe"]
     else:
         candidates = ["qterminal", "x-terminal-emulator", "gnome-terminal", "konsole", "xterm"]
 
@@ -304,58 +426,171 @@ def _terminal_command(script: str) -> list[str]:
 
     name = Path(terminal).name.lower()
 
-    if os.name == "nt":
-        if name == "wt.exe":
-            return [terminal, "powershell", "-NoExit", "-Command", script]
-        return [terminal, "-NoExit", "-Command", script]
-
     if name == "gnome-terminal":
-        return [terminal, "--", "bash", "-lc", script]
-    if name in ("konsole", "xfce4-terminal"):
-        return [terminal, "-e", "bash", "-lc", script]
-    return [terminal, "-e", "bash", "-lc", script]
+        return [terminal, "--", *worker_argv]
+    # xfce4-terminal's -e accepts one command string rather than argv. Use -x.
+    if name == "xfce4-terminal":
+        return [terminal, "--disable-server", "-x", *worker_argv]
+    return [terminal, "-e", *worker_argv]
 
 
-def newTerminal(command: Sequence[object], savePath=None) -> ProcessRecord:
-    """Run an argv command in a new terminal while preserving output logs."""
+def _start_worker(command: Sequence[object], savePath=None, *, cwd=None, mode: str) -> ProcessRecord:
+    """Start a Linux worker and register the actual tool PID in either mode.
+
+    Emulator lifetime is presentation only. The private handshake carries argv
+    and environment in memory, so secrets never become a generated script or
+    appear in the emulator/worker command line.
+    """
+    import socket
+    import struct
+    import tempfile
+    from .terminal_worker import TerminalTaskHandle, receive_message, send_message
+
     argv = _validate_command(command)
+    working_directory = _working_directory(cwd)
     task_id, stdout_path, stderr_path = _task_paths(argv, savePath)
-    command_text = shlex.join(argv)
-    # Quoting is performed per argv element above; log paths are quoted independently.
-    script = (
-        "set -o pipefail; "
-        f"{command_text} > >(tee -a {shlex.quote(str(stdout_path))}) "
-        f"2> >(tee -a {shlex.quote(str(stderr_path))} >&2); "
-        "rc=$?; printf '\\n[netspion] exit code: %s\\n' \"$rc\"; "
-        "read -r -n 1 -p '[netspion] Press any key to close...'; exit \"$rc\""
-    )
-    launcher = _terminal_command(script)
-    process = subprocess.Popen(
-        launcher,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        **_popen_session_kwargs(),
-    )
-    return _register_process(process, argv, "terminal", task_id, stdout_path, stderr_path)
+    # Short unique path also works when NETSPION_RESULTS_DIR exceeds AF_UNIX's
+    # path-length limit. TemporaryDirectory itself is private (0700).
+    with tempfile.TemporaryDirectory(prefix="netspion-ipc-") as ipc_dir:
+        socket_path = Path(ipc_dir) / "worker.sock"
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(str(socket_path))
+            socket_path.chmod(0o600)
+            server.listen(1)
+            server.settimeout(10.0)
+            worker_argv = [
+                sys.executable, str(Path(__file__).with_name("terminal_worker.py").resolve()), str(socket_path)
+            ]
+            launcher = _terminal_command(worker_argv) if mode == "terminal" else worker_argv
+            emulator = subprocess.Popen(
+                launcher, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, **_popen_session_kwargs(),
+            )
+            registered_record = None
+            committed = False
+            try:
+                connection, _ = server.accept()
+                with connection:
+                    connection.settimeout(10.0)
+                    if hasattr(socket, "SO_PEERCRED"):
+                        credentials = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+                        _, uid, _ = struct.unpack("3i", credentials)
+                        if uid != os.geteuid():
+                            raise PermissionError("Terminal worker belongs to another user")
+                    send_message(connection, {
+                        "argv": argv, "task_id": task_id, "stdout_path": str(stdout_path),
+                        "stderr_path": str(stderr_path), "results_root": str(get_results_root().absolute()),
+                        "cwd": working_directory or os.getcwd(), "env": dict(os.environ),
+                        "mode": mode,
+                    })
+                    response = receive_message(connection)
+                    if not response.get("ok"):
+                        if response.get("error") == "FileNotFoundError":
+                            raise FileNotFoundError(f"Executable not found: {argv[0]}")
+                        raise RuntimeError(f"Tool could not start ({response.get('error', 'worker failure')})")
+                    record = _valid_record(response["record"], PROCESS_DIR / f"{task_id}.json")
+                    if (record.task_id != task_id or record.mode != mode or not record.supervised
+                            or record.command != redact_command(argv)
+                            or Path(record.stdout_path) != stdout_path or Path(record.stderr_path) != stderr_path):
+                        raise ValueError("Terminal worker returned a different task")
+                    record._process = TerminalTaskHandle(record.pid, record.process_start_marker, _metadata_path(record))
+                    registered_record = record
+                    # The worker kills the child unless it receives this commit.
+                    send_message(connection, {"commit": True})
+                    committed = True
+                    PROCS[task_id] = record
+                    print(f"Task: {task_id} || PID: {record.pid} || Command: {format_command(argv)} || STARTED")
+                    print(f"Logs: {record.stdout_path} | {record.stderr_path}")
+                    # Reap the presentation launcher without tying task status to it.
+                    import threading
+                    threading.Thread(target=emulator.wait, daemon=True).start()
+                    threading.Thread(target=_watch_process, args=(record,), daemon=True,
+                                     name=f"netspion-{record.task_id}").start()
+                    return record
+            except BaseException:
+                # No worker can start later: the listener and private directory
+                # disappear below. A connected worker aborts without a commit.
+                if committed and registered_record is not None:
+                    # Output/UI/thread creation can fail after commit. The
+                    # worker owns the group; request its normal anchored stop
+                    # and wait before reporting a failed launch.
+                    registered_record._process.terminate()
+                    try:
+                        registered_record._process.wait(timeout=3.0)
+                    except subprocess.TimeoutExpired:
+                        registered_record._process.kill()
+                        registered_record._process.wait(timeout=3.0)
+                    PROCS.pop(task_id, None)
+                if emulator.poll() is None:
+                    emulator.terminate()
+                try:
+                    emulator.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    emulator.kill()
+                    emulator.wait(timeout=2.0)
+                raise
 
 
-def runBackground(command: Sequence[object], savePath=None) -> ProcessRecord:
+def newTerminal(command: Sequence[object], savePath=None, *, cwd=None) -> ProcessRecord:
+    """Run the actual command in a new interactive Kali/Linux terminal."""
+    if not sys.platform.startswith("linux"):
+        raise RuntimeError("Terminal mode requires Kali/Linux; use exec_mode background on this platform")
+    return _start_worker(command, savePath, cwd=cwd, mode="terminal")
+
+
+def runBackground(command: Sequence[object], savePath=None, *, cwd=None) -> ProcessRecord:
     """Compatibility entry point honoring the selected execution mode."""
     if _EXECUTION_MODE == "terminal":
-        return newTerminal(command, savePath)
-    return _start_background(command, savePath)
+        return newTerminal(command, savePath, cwd=cwd)
+    return _start_background(command, savePath, cwd=cwd)
 
 
-def _load_registry() -> dict[int, ProcessRecord]:
+def _valid_record(data: dict, path: Path) -> ProcessRecord:
+    if not isinstance(data, dict) or any(str(key).startswith("_") for key in data):
+        raise ValueError("Invalid task metadata")
+    record = ProcessRecord(**data)
+    if not isinstance(record.task_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,160}", record.task_id):
+        raise ValueError("Invalid task ID")
+    if path.stem != record.task_id or type(record.pid) is not int or record.pid <= 0:
+        raise ValueError("Invalid task identity")
+    if record.status not in {"running", "completed", "failed", "terminated", "unknown"}:
+        raise ValueError("Invalid task status")
+    if record.mode not in VALID_MODES or not isinstance(record.started_at, str):
+        raise ValueError("Invalid task mode/timestamp")
+    if record.returncode is not None and type(record.returncode) is not int:
+        raise ValueError("Invalid task return code")
+    if record.ended_at is not None and not isinstance(record.ended_at, str):
+        raise ValueError("Invalid task end timestamp")
+    if record.process_start_marker is not None and (
+            not isinstance(record.process_start_marker, str) or not record.process_start_marker.isdecimal()):
+        raise ValueError("Invalid task start marker")
+    record.command = redact_command(_validate_command(record.command))
+    for value, suffix in ((record.stdout_path, ".out.log"), (record.stderr_path, ".err.log")):
+        log_path = contained_path(value, get_results_root())
+        if log_path.name != record.task_id + suffix:
+            raise ValueError("Unexpected task log filename")
+    if not isinstance(record.supervised, bool):
+        raise ValueError("Invalid supervisor marker")
+    if (record.supervised or record.mode == "terminal") and record.status == "running":
+        from .terminal_worker import TerminalTaskHandle
+        record._process = TerminalTaskHandle(record.pid, record.process_start_marker, path)
+    return record
+
+
+def _load_registry() -> dict[str, ProcessRecord]:
     records = dict(PROCS)
+    private_directory(get_results_root())
+    contained_path(PROCESS_DIR, get_results_root())
     if not PROCESS_DIR.exists():
         return records
+    private_directory(PROCESS_DIR)
     for path in PROCESS_DIR.glob("*.json"):
         try:
+            if path.is_symlink() or path.stat().st_size > 65536:
+                continue
             data = json.loads(path.read_text(encoding="utf-8"))
-            record = ProcessRecord(**data)
-            records.setdefault(record.pid, record)
+            record = _valid_record(data, path)
+            records.setdefault(record.task_id, record)
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             continue
     return records
@@ -387,22 +622,28 @@ def _find_record(identifier: int | str) -> ProcessRecord | None:
     return None
 
 
-def _tail(path: str, lines: int = 100, follow: bool = False) -> None:
-    log_path = Path(path)
+def _tail(path: str, lines: int = 100, follow: bool = False, record: ProcessRecord | None = None) -> None:
+    log_path = contained_path(path, get_results_root())
     if not log_path.exists():
         print(sf.warning(f"Log file not created yet: {log_path}"))
         return
     with log_path.open("r", encoding="utf-8", errors="replace") as handle:
-        content = handle.readlines()
+        # Bound memory even when a tool emits a single multi-gigabyte line.
+        handle.seek(0, os.SEEK_END)
+        size = handle.tell()
+        handle.seek(max(0, size - 1024 * 1024))
+        content = handle.read(1024 * 1024).splitlines(keepends=True)
         for line in content[-max(1, lines):]:
             print(line, end="")
         if not follow:
             return
         while True:
-            line = handle.readline()
+            line = handle.readline(65536)
             if line:
                 print(line, end="")
                 continue
+            if record is not None and _refresh(record).status != "running":
+                return
             time.sleep(0.25)
 
 
@@ -412,7 +653,7 @@ def showProcessData(identifier: int | str, follow: bool = False, lines: int = 10
         print(sf.fail(f"Process/task not found: {identifier}"))
         return
     try:
-        _tail(record.stdout_path, lines=lines, follow=follow)
+        _tail(record.stdout_path, lines=lines, follow=follow, record=record)
     except KeyboardInterrupt:
         print()
 
@@ -423,7 +664,7 @@ def showProcessErrors(identifier: int | str, follow: bool = False, lines: int = 
         print(sf.fail(f"Process/task not found: {identifier}"))
         return
     try:
-        _tail(record.stderr_path, lines=lines, follow=follow)
+        _tail(record.stderr_path, lines=lines, follow=follow, record=record)
     except KeyboardInterrupt:
         print()
 
@@ -434,7 +675,18 @@ def endProcess(identifier: int | str, timeout: float = 5.0) -> bool:
         print(sf.fail(f"Process/task not found: {identifier}"))
         return False
     _refresh(record)
-    if record.status != "running" or not _pid_matches(record.pid, record.process_start_marker):
+    def is_owned_alive():
+        if record.supervised or record.mode == "terminal":
+            # Once the worker publishes its terminal status it has reaped the
+            # anchored group; do not delay cancellation waiting only on a PID.
+            if record._process is not None and record._process.poll() is not None:
+                return False
+            return _pid_matches(record.pid, record.process_start_marker)
+        if record._process is not None:
+            return record._process.poll() is None
+        return _pid_matches(record.pid, record.process_start_marker)
+
+    if record.status != "running" or not is_owned_alive():
         print(sf.warning(f"Task is not running: {record.task_id}"))
         return False
     try:
@@ -446,13 +698,15 @@ def endProcess(identifier: int | str, timeout: float = 5.0) -> bool:
         else:
             os.killpg(record.pid, signal.SIGTERM)
         deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline and _pid_matches(record.pid, record.process_start_marker):
+        while time.monotonic() < deadline and is_owned_alive():
             time.sleep(0.1)
-        if _pid_matches(record.pid, record.process_start_marker):
+        if is_owned_alive():
             if os.name == "nt" and record._process is not None:
                 record._process.kill()
             elif os.name != "nt":
                 os.killpg(record.pid, signal.SIGKILL)
+        if record._process is not None:
+            record._process.wait(timeout=max(timeout, 1.0))
         record.status = "terminated"
         record.ended_at = _utc_now()
         record.returncode = record._process.poll() if record._process else None
@@ -460,9 +714,11 @@ def endProcess(identifier: int | str, timeout: float = 5.0) -> bool:
         _write_metadata(record)
         print(sf.info(f"Stopped task {record.task_id} (PID {record.pid})."))
         return True
-    except (ProcessLookupError, PermissionError, OSError) as exc:
+    except (ProcessLookupError, PermissionError, OSError, subprocess.TimeoutExpired) as exc:
         print(sf.fail(f"Could not stop task {record.task_id}: {exc}"))
         return False
+    finally:
+        _run_cleanup(record)
 
 
 def normalCapture(command: Sequence[object], *, timeout: float | None = None) -> subprocess.CompletedProcess:

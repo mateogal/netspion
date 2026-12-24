@@ -7,6 +7,7 @@ and starts the interactive shell.
 from __future__ import annotations
 
 import platform
+import sys
 
 import cmd2
 from cmd2 import CommandSet, with_default_category
@@ -26,6 +27,9 @@ import utils.init as init
 import utils.run_task as rt
 import utils.string_format as sf
 from utils.logger import setup_logger
+from utils.base_shell import BaseShell
+from utils.storage import private_directory
+from utils.validation import valid_bind_address, valid_port
 
 PLATFORM_SYSTEM = platform.system()
 RESULTS_PATH = str(rt.get_results_root() / "")
@@ -81,11 +85,12 @@ class SubMenuCommandSet(CommandSet):
 
 
 @with_default_category("Main commands")
-class NetspionShell(cmd2.Cmd):
+class NetspionShell(BaseShell):
     """Root shell with quick-launch tools and settings."""
 
     def __init__(self):
-        super().__init__()
+        super().__init__("Main", "Kali and authorized lab tools")
+        self.register_command_set(SubMenuCommandSet())
         self.port = "4444"
         self.addr = "127.0.0.1"
         self.default_category = "cmd2 Built-in Commands"
@@ -126,23 +131,33 @@ class NetspionShell(cmd2.Cmd):
 
     def do_netcat(self, _):
         "Start netcat listener on current port/addr"
-        rt.runBackground(["nc", "-l", "-p", self.port, "-s", self.addr, "-v"])
+        try:
+            addr, port = valid_bind_address(self.addr), str(valid_port(self.port))
+        except ValueError as exc:
+            self.perror(str(exc))
+            return
+        self.run(["nc", "-l", "-p", port, "-s", addr, "-v"])
 
     def do_httpsrv(self, _):
-        "Start Python2 SimpleHTTPServer on current directory"
-        rt.runBackground(["python2", "-m", "SimpleHTTPServer"])
+        "Serve results/HTTPServer only, using current addr and port (Python 3)"
+        try:
+            addr, port = valid_bind_address(self.addr), str(valid_port(self.port))
+        except ValueError as exc:
+            self.perror(str(exc))
+            return
+        share = private_directory(self.results_root / "HTTPServer")
+        self.poutput(f"Serving only {share}; copy lab transfer files there first.")
+        self.run([sys.executable, "-m", "http.server", port, "--bind", addr, "--directory", str(share)])
 
     def do_smbsrv(self, _):
         "Start impacket SMB2 server"
-        rt.runBackground([
-            "impacket-smbserver", "-smb2support", "netspionSMB",
-            str(rt.get_results_root() / "SMBServer"),
-        ])
-
-    def do_clear(self, _):
-        "Clear the terminal screen"
-        import subprocess, os as _os
-        subprocess.run(["cmd", "/c", "cls"] if _os.name == "nt" else ["clear"], check=False)
+        try:
+            addr = valid_bind_address(self.addr)
+        except ValueError as exc:
+            self.perror(str(exc))
+            return
+        share = private_directory(self.results_root / "SMBServer")
+        self.run(["impacket-smbserver", "-smb2support", "-ip", addr, "netspionSMB", str(share)])
 
 
 def main():

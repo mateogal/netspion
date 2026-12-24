@@ -12,6 +12,7 @@ from typing import Any
 
 from utils import run_task as rt
 from utils.logger import get_logger
+from utils.storage import atomic_write
 
 
 _CONFIG: dict[str, Any] = {}
@@ -30,7 +31,8 @@ def load() -> dict[str, Any]:
     path = _config_path()
     if path.exists():
         try:
-            _CONFIG = json.loads(path.read_text(encoding="utf-8"))
+            value = json.loads(path.read_text(encoding="utf-8"))
+            _CONFIG = value if isinstance(value, dict) else {}
         except (OSError, json.JSONDecodeError):
             _CONFIG = {}
     else:
@@ -40,14 +42,8 @@ def load() -> dict[str, Any]:
 
 def save() -> None:
     path = _config_path()
-    temp = path.with_suffix(".json.tmp")
     try:
-        temp.write_text(json.dumps(_CONFIG, indent=2, ensure_ascii=False), encoding="utf-8")
-        temp.replace(path)
-        try:
-            path.chmod(0o600)
-        except OSError:
-            pass
+        atomic_write(path, json.dumps(_CONFIG, indent=2, ensure_ascii=False))
     except OSError as exc:
         get_logger().warning("Could not save config: %s", exc)
 

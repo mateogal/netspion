@@ -13,6 +13,7 @@ from utils import run_task as rt
 from utils import string_format as sf
 from utils.logger import get_logger, setup_logger
 from utils.utils_shell import UtilsCommandSet
+from utils.storage import private_directory
 
 
 _BUILTIN_REMOVE = (
@@ -47,8 +48,10 @@ class BaseShell(cmd2.Cmd):
 
         # ── per-category results dir ──────────────────────────────────
         safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in category)
-        self.resultsPath = str(self.results_root / safe / "")
-        os.makedirs(self.resultsPath, exist_ok=True)
+        private_directory(self.results_root)
+        self.results_dir = private_directory(self.results_root / safe)
+        # Legacy adapters concatenate filenames; keep that API until migrated.
+        self.resultsPath = str(self.results_dir) + os.sep
 
         # ── logging ───────────────────────────────────────────────────
         setup_logger(self.results_root)
@@ -70,10 +73,7 @@ class BaseShell(cmd2.Cmd):
                 pass
 
         # ── utilities command set ─────────────────────────────────────
-        try:
-            self.register_command_set(UtilsCommandSet())
-        except Exception:
-            pass
+        self.register_command_set(UtilsCommandSet())
 
         # ── banner ────────────────────────────────────────────────────
         self.poutput(
@@ -98,6 +98,21 @@ class BaseShell(cmd2.Cmd):
         self.add_settable(Settable(name, str, help_text or name, self))
         setattr(self, name, default)
 
-    def run(self, command: list[str], save_path: str | None = None) -> rt.ProcessRecord:
-        self._log.info("Running: %s", " ".join(command))
-        return rt.runBackground(command, save_path or self.resultsPath)
+    def run(self, command: list[str], save_path: str | None = None, *,
+            cwd: str | os.PathLike | None = None) -> rt.ProcessRecord | None:
+        try:
+            command = rt._validate_command(command)
+        except (TypeError, ValueError):
+            self.perror("Expected a non-empty flat argv list without NUL bytes.")
+            return None
+        self._log.info("Running: %s", rt.format_command(command))
+        try:
+            return rt.runBackground(command, save_path or self.results_dir, cwd=cwd)
+        except FileNotFoundError:
+            self.perror(f"Executable not found: {command[0]}. Install it on Kali or check PATH.")
+        except RuntimeError:
+            self.perror("Terminal launch failed. Use exec_mode background or configure NETSPION_TERMINAL on Kali/Linux.")
+        except (OSError, ValueError, TypeError) as exc:
+            # OS exceptions can contain unredacted argv; never log str(exc).
+            self.perror(f"Could not start {Path(command[0]).name}: {type(exc).__name__}. Check configuration and storage permissions.")
+        return None

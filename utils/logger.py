@@ -7,8 +7,15 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import string_format as sf
+from .storage import private_directory, private_open
 
 _LOG: logging.Logger | None = None
+
+
+class PrivateRotatingFileHandler(RotatingFileHandler):
+    def _open(self):
+        # Rotation creates a new base file; enforce 0600 on every reopen too.
+        return private_open(self.baseFilename, "a")
 
 
 def setup_logger(results_root: str | os.PathLike, level: int = logging.DEBUG) -> logging.Logger:
@@ -16,16 +23,17 @@ def setup_logger(results_root: str | os.PathLike, level: int = logging.DEBUG) ->
     if _LOG is not None:
         return _LOG
 
-    log_dir = Path(results_root)
-    log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    log_dir = private_directory(results_root)
     log_path = log_dir / "netspion.log"
+    with private_open(log_path, "a"):
+        pass
 
     _LOG = logging.getLogger("netspion")
     _LOG.setLevel(level)
 
     fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%dT%H:%M:%S")
 
-    handler = RotatingFileHandler(str(log_path), maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8")
+    handler = PrivateRotatingFileHandler(str(log_path), maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8")
     handler.setFormatter(fmt)
     _LOG.addHandler(handler)
 
@@ -45,7 +53,8 @@ def setup_logger(results_root: str | os.PathLike, level: int = logging.DEBUG) ->
 
 def get_logger() -> logging.Logger:
     if _LOG is None:
-        return setup_logger("/tmp/netspion")
+        from .run_task import get_results_root
+        return setup_logger(get_results_root())
     return _LOG
 
 

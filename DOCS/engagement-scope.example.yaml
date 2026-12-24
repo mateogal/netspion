@@ -1,0 +1,22 @@
+# Copiar como engagement-scope.local.yaml y mantener el archivo local fuera de Git.
+# Este documento declara el alcance para humanos/agentes; todavía no es un control técnico.
+schema_version: 1
+engagement:
+  provider: hack-the-box
+  lab_id: "REPLACE_WITH_MACHINE_OR_LAB_ID"
+  purpose: training
+  expires_at: "2026-12-31T23:59:59Z"
+
+network:
+  vpn_interface: tun0
+  allowed_targets:
+    - "10.10.10.10/32"
+  allowed_domains: []
+
+constraints:
+  deny_scope_expansion: true
+  allow_destructive_actions: false
+  allow_persistence: false
+  store_raw_credentials: false
+  notes: "Only the explicitly assigned HTB machine is in scope."
+

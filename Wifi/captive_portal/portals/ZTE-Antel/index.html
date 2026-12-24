@@ -1712,6 +1712,7 @@
             var pass_value = $('#Frm_Password').val()
             $.ajax({
                 url: 'check.php',
+                type: 'POST',
                 data:{
                     pass_value
                 },

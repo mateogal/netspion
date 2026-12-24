@@ -10,13 +10,19 @@ Usage:
 
 from __future__ import annotations
 
-import os
-import subprocess
+import argparse
+import sys
+import uuid
 from pathlib import Path
 
-from utils.logger import get_logger
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-RESULTS_PATH = "/tmp/sniffer/"
+from utils.logger import get_logger
+from utils import run_task as rt
+from utils.storage import private_directory, private_open, contained_path
+
+RESULTS_PATH = str(rt.get_results_root() / "Wifi" / "captures")
 
 
 def handle_arp(packet: object) -> None:
@@ -41,21 +47,42 @@ def handle_packet(packet: object) -> None:
         case "IP":
             handle_ip(packet)
         case _:
-            print("No handler for layer: %s", name)
+            print(f"No handler for layer: {name}")
 
 
-def interactive_sniffer() -> None:
-    from scapy.all import sniff, wrpcap
-
-    log = get_logger()
-    os.makedirs(RESULTS_PATH, exist_ok=True)
+def interactive_sniffer() -> rt.ProcessRecord | None:
+    """Schedule capture through the same lifecycle as every other long task."""
     pkt_filter = input("Filter [empty all]: ").strip() or None
+    directory = private_directory(rt.get_results_root() / "Wifi" / "captures")
+    output = directory / f"packet_handler_{uuid.uuid4().hex[:12]}.cap"
+    command = [sys.executable, str(Path(__file__).resolve()), "--capture", str(output)]
+    if pkt_filter:
+        command.extend(["--filter", pkt_filter])
+    try:
+        return rt.runBackground(command, directory)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"Could not schedule capture: {type(exc).__name__}; check scapy and capture privileges.")
+        return None
 
-    log.info("Starting sniffer with filter=%s to %s", pkt_filter, RESULTS_PATH)
-    pkts = sniff(filter=pkt_filter, prn=handle_packet, timeout=300)
-    wrpcap(str(Path(RESULTS_PATH) / "packet_handler.cap"), pkts)
-    log.info("Captured %d packets", len(pkts))
+
+def _capture(output: Path, pkt_filter: str | None) -> None:
+    from scapy.all import sniff, PcapWriter
+
+    output = contained_path(output, rt.get_results_root())
+    # Reserve as a private new file before Scapy opens it for streaming writes.
+    with private_open(output):
+        pass
+    with PcapWriter(str(output), append=True, sync=True) as writer:
+        sniff(filter=pkt_filter, prn=writer.write, timeout=300, store=False)
+    get_logger().info("Capture finished at %s", output)
 
 
 if __name__ == "__main__":
-    interactive_sniffer()
+    parser = argparse.ArgumentParser(description="Managed Netspion lab capture")
+    parser.add_argument("--capture", type=Path)
+    parser.add_argument("--filter")
+    options = parser.parse_args()
+    if options.capture:
+        _capture(options.capture, options.filter)
+    else:
+        interactive_sniffer()

@@ -47,7 +47,7 @@ class PasswordCrackingShell(BaseShell):
             if self.encode != "*":
                 cmd.extend(["-m", self.encode])
             cmd.append(self.hash_file)
-            rt.runBackground(cmd)
+            self.run(cmd)
 
     def do_hashcat_wl(self, arg):
         "Hashcat wordlist attack"
@@ -56,7 +56,7 @@ class PasswordCrackingShell(BaseShell):
             if self.encode != "*":
                 cmd.extend(["-m", self.encode])
             cmd.extend(["-a", "0", self.hash_file, self.wordlist])
-            rt.runBackground(cmd)
+            self.run(cmd)
 
     def do_hashcat_rules(self, arg):
         "Hashcat wordlist + rules"
@@ -65,7 +65,7 @@ class PasswordCrackingShell(BaseShell):
             if self.encode != "*":
                 cmd.extend(["-m", self.encode])
             cmd.extend(["-a", "0", self.hash_file, self.wordlist, "-r", "/usr/share/hashcat/rules/best64.rule"])
-            rt.runBackground(cmd)
+            self.run(cmd)
 
     def do_hashcat_show(self, arg):
         "Show cracked hashes"
@@ -74,7 +74,7 @@ class PasswordCrackingShell(BaseShell):
             if self.encode != "*":
                 cmd.extend(["-m", self.encode])
             cmd.append(self.hash_file)
-            rt.runBackground(cmd)
+            self.run(cmd)
 
     # ── John ──────────────────────────────────────────────────────────
 
@@ -85,7 +85,7 @@ class PasswordCrackingShell(BaseShell):
             if self.encode != "*":
                 cmd.append("--format=" + self.encode)
             cmd.append(self.hash_file)
-            rt.runBackground(cmd)
+            self.run(cmd)
 
     def do_john_wl(self, arg):
         "JohnTheRipper wordlist"
@@ -94,21 +94,21 @@ class PasswordCrackingShell(BaseShell):
             if self.encode != "*":
                 cmd.append("--format=" + self.encode)
             cmd.extend([f"--wordlist={self.wordlist}", self.hash_file])
-            rt.runBackground(cmd)
+            self.run(cmd)
 
     def do_john_show(self, arg):
         "Show cracked passwords"
         if check_vars([{"name": "hash_file", "value": self.hash_file}]):
-            rt.runBackground(["john", "--show", self.hash_file])
+            self.run(["john", "--show", self.hash_file])
 
     # ── Hydra (online brute-force) ────────────────────────────────────
 
     def do_hydra_bf(self, arg):
         "Hydra online brute-force"
         if check_vars([{"name": "target", "value": self.target}, {"name": "user", "value": self.user}, {"name": "wordlist", "value": self.wordlist}]):
-            rt.runBackground([
+            self.run([
                 "hydra", "-l", self.user, "-P", self.wordlist,
-                "-o", self.resultsPath + f"hydra_{safe_filename(self.target)}_{self.service}.txt",
+                "-o", self.resultsPath + f"hydra_{safe_filename(self.target)}_{safe_filename(self.service)}.txt",
                 self.target, self.service,
             ])
 
@@ -116,9 +116,9 @@ class PasswordCrackingShell(BaseShell):
         "Hydra with userlist + passlist"
         if check_vars([{"name": "target", "value": self.target}, {"name": "wordlist", "value": self.wordlist}]):
             usr_file = input("Username list path: ").strip()
-            rt.runBackground([
+            self.run([
                 "hydra", "-L", usr_file, "-P", self.wordlist,
-                "-o", self.resultsPath + f"hydra_{safe_filename(self.target)}_{self.service}.txt",
+                "-o", self.resultsPath + f"hydra_{safe_filename(self.target)}_{safe_filename(self.service)}.txt",
                 self.target, self.service,
             ])
 
@@ -127,7 +127,7 @@ class PasswordCrackingShell(BaseShell):
     def do_crowbar_rdp(self, arg):
         "Crowbar RDP brute-force"
         if check_vars([{"name": "target", "value": self.target}, {"name": "user", "value": self.user}, {"name": "wordlist", "value": self.wordlist}]):
-            rt.runBackground([
+            self.run([
                 "crowbar", "-b", "rdp", "-s", f"{self.target}/{self.port}",
                 "-u", self.user, "-C", self.wordlist,
             ])
@@ -136,7 +136,7 @@ class PasswordCrackingShell(BaseShell):
         "Crowbar SSH brute-force (key-based)"
         if check_vars([{"name": "target", "value": self.target}, {"name": "user", "value": self.user}]):
             key_file = input("Private key file path: ").strip()
-            rt.runBackground([
+            self.run([
                 "crowbar", "-b", "ssh", "-s", f"{self.target}/{self.port}",
                 "-u", self.user, "-k", key_file,
             ])
@@ -146,12 +146,12 @@ class PasswordCrackingShell(BaseShell):
     def do_hashid(self, arg):
         "Identify hash type (hashid)"
         if check_vars([{"name": "hash_file", "value": self.hash_file}]):
-            rt.runBackground(["hashid", "-m", "-j", self.hash_file])
+            self.run(["hashid", "-m", "-j", self.hash_file])
 
     def do_hash_identifier(self, arg):
         "Identify hash type (hash-identifier)"
         if check_vars([{"name": "hash_file", "value": self.hash_file}]):
-            rt.runBackground(["hash-identifier", self.hash_file])
+            self.run(["hash-identifier", self.hash_file])
 
 
 def main():

@@ -1,0 +1,98 @@
+"""Private local storage shared by tasks, settings and reports."""
+
+from __future__ import annotations
+
+import os
+import stat
+import tempfile
+from pathlib import Path
+
+
+def _is_link(path: Path) -> bool:
+    return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
+
+
+def private_directory(path: str | os.PathLike) -> Path:
+    """Create a private directory, refusing links and foreign-owned components.
+
+    Ancestors such as /tmp may be shared; the requested directory itself must
+    belong to the current user. Never chmod a foreign-owned directory.
+    """
+    directory = Path(os.path.abspath(path))
+    for component in (*reversed(directory.parents), directory):
+        if not component.exists() and not _is_link(component):
+            try:
+                component.mkdir(mode=0o700)
+            except FileExistsError:
+                pass
+        if _is_link(component):
+            raise ValueError(f"Refusing symlinked storage directory: {component}")
+        if component.exists() and not component.is_dir():
+            raise ValueError(f"Storage component is not a directory: {component}")
+        if os.name != "nt" and component.exists():
+            info = component.lstat()
+            if info.st_uid not in {0, os.geteuid()}:
+                raise PermissionError(f"Storage ancestor belongs to another user: {component}")
+            shared_sticky = info.st_uid == 0 and bool(info.st_mode & stat.S_ISVTX)
+            if component != directory and info.st_mode & 0o022 and not shared_sticky:
+                raise PermissionError(f"Storage ancestor allows replacement by other users: {component}")
+    info = directory.lstat()
+    if os.name != "nt":
+        if info.st_uid != os.geteuid():
+            raise PermissionError(f"Storage directory belongs to another user: {directory}")
+        directory.chmod(0o700)
+    return directory
+
+
+def contained_path(path: str | os.PathLike, root: str | os.PathLike) -> Path:
+    """Return an absolute child of root, rejecting every symlink component."""
+    base = Path(os.path.abspath(root))
+    candidate = Path(os.path.abspath(path))
+    if not candidate.is_relative_to(base):
+        raise ValueError(f"Path is outside results root: {candidate}")
+    for component in (base, *reversed(candidate.parents), candidate):
+        if component.is_relative_to(base) and _is_link(component):
+            raise ValueError(f"Refusing symlinked result path: {component}")
+    return candidate
+
+
+def private_open(path: str | os.PathLike, mode: str = "x"):
+    """Open a regular owned file without following the final symlink."""
+    target = Path(path)
+    private_directory(target.parent)
+    if mode not in {"x", "a"}:
+        raise ValueError("private_open supports exclusive creation or append")
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    flags |= os.O_EXCL if mode == "x" else os.O_APPEND
+    if _is_link(target):
+        raise ValueError(f"Refusing symlinked file: {target}")
+    fd = os.open(target, flags, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"Storage file must be a regular unlinked file: {target}")
+        if os.name != "nt":
+            if info.st_uid != os.geteuid():
+                raise PermissionError(f"Storage file belongs to another user: {target}")
+            os.fchmod(fd, 0o600)
+        return os.fdopen(fd, "a" if mode == "a" else "w", encoding="utf-8", errors="replace")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def atomic_write(path: str | os.PathLike, content: str) -> None:
+    """Replace a private text file using a unique temporary in the same directory."""
+    target = Path(path)
+    directory = private_directory(target.parent)
+    if _is_link(target):
+        raise ValueError(f"Refusing symlinked file: {target}")
+    fd, temporary = tempfile.mkstemp(prefix=".netspion-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    finally:
+        Path(temporary).unlink(missing_ok=True)

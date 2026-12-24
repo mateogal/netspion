@@ -1,12 +1,13 @@
 **/__pycache__/
 .env
 .venv/
+.tools/
 *.log
 *.cap
 *.pcap
 *.pcapng
 results/
+DOCS/engagement-scope.local.yaml
 *.json.tmp
 *.out.log
 *.err.log
-DOCS/

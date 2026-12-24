@@ -1,4 +1,9 @@
-from termcolor import colored
+try:
+    from termcolor import colored
+except ImportError:
+    # Formatting must not prevent headless/core use without CLI dependencies.
+    def colored(text, *args, **kwargs):
+        return str(text)
 
 
 def title(string):

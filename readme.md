@@ -1,5 +1,20 @@
 # This project is still in development
 
+> Development agents and contributors should read [AGENTS.md](AGENTS.md) and
+> [DOCS/agent-context.md](DOCS/agent-context.md) before changing the project.
+
+## Uso y documentación
+
+Netspion está orientado a Kali Linux, CTF y laboratorios autorizados de Hack The Box.
+Consulta [flujo de uso](DOCS/workflow.md), [arquitectura](DOCS/architecture.md),
+[buenas prácticas](DOCS/best-practices.md), [seguridad operativa](DOCS/security.md),
+[sesiones Wi-Fi y recuperación](DOCS/wifi-sessions.md) y [auditoría](DOCS/audit.md).
+
+Las tareas admiten `exec_mode background` o `exec_mode terminal` (Kali/Linux), logs
+separados, estado persistente y parada con `end_process <TASK_ID>`. Configura
+`NETSPION_RESULTS_DIR` antes de iniciar. Las herramientas externas se instalan por
+separado; las pruebas usan Python inocuo y mocks: `python -m unittest discover -s tests -v`.
+
 ![Banner](banner.gif)  
 **Netspion** is a tool with useful pre-defined techniques for ethical hacking, it recopiles and adapt various of the most famous applications for hacking and pen-testing.
 
