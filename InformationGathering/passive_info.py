@@ -1,17 +1,20 @@
-"""Passive Information Gathering — whois, theHarvester, browser-based OSINT."""
+"""Passive Information Gathering — thin cmd2 adapter over ``services.passive_info``.
+
+whois and theHarvester delegate to the service layer; the browser shortcuts
+remain UI-only actions of the shell.
+"""
 
 from __future__ import annotations
 
 import platform
 import webbrowser
 
+import cmd2
 from cmd2 import with_default_category
 
-import utils.run_task as rt
-import utils.string_format as sf
+from services.passive_info import MODULE
+from services.base import ToolInputError
 from utils.base_shell import BaseShell
-from utils.check_var import check_vars
-from utils.validation import safe_filename
 
 PLATFORM_SYSTEM = platform.system()
 
@@ -24,18 +27,25 @@ class PassiveIGShell(BaseShell):
         self.limit = "500"
         self.add_settable(cmd2.Settable("domain", str, "Target Domain", self))
         self.add_settable(cmd2.Settable("limit", str, "theHarvester result limit", self))
-        os.makedirs(self.resultsPath, exist_ok=True)
         self.do_help("-v")
+
+    def _dispatch(self, action_name: str) -> None:
+        params = {"domain": self.domain, "limit": self.limit}
+        try:
+            commands = MODULE.actions[action_name].plan(params, self.results_dir)
+        except ToolInputError as exc:
+            self.perror(str(exc))
+            return
+        for command in commands:
+            self.run(command.argv, command.save_path, cwd=command.cwd)
 
     def do_whois(self, arg):
         "WHOIS lookup"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            rt.runBackground(["whois", self.domain], self.resultsPath + safe_filename(self.domain) + "/")
+        self._dispatch("whois")
 
     def do_theharvester(self, arg):
         "theHarvester OSINT"
-        if check_vars([{"name": "domain", "value": self.domain}, {"name": "limit", "value": self.limit}]):
-            rt.runBackground(["theHarvester", "-d", self.domain, "-l", self.limit, "-f", self.resultsPath + safe_filename(self.domain) + "/", "-b", "all"])
+        self._dispatch("theharvester")
 
     def do_shodan(self, arg):
         "Open Shodan"

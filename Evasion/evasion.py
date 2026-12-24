@@ -1,17 +1,20 @@
-"""Evasion module — WAF detection, load balancer checks, AV bypass helpers."""
+"""Evasion module — thin cmd2 adapter over ``services.evasion``.
+
+Tool launches (lbd, wafw00f) delegate to the service layer; the C# template
+editor and the reverse-shell cheatsheet stay here as UI-only actions.
+"""
 
 from __future__ import annotations
 
-import os
 import platform
 
 import cmd2
 from cmd2 import with_default_category
 
-import utils.run_task as rt
 import utils.string_format as sf
+from services.evasion import MODULE
+from services.base import ToolInputError
 from utils.base_shell import BaseShell
-from utils.check_var import check_vars
 
 PLATFORM_SYSTEM = platform.system()
 
@@ -26,18 +29,25 @@ class EvasionShell(BaseShell):
         self.add_settable(cmd2.Settable("url", str, "Target URL", self))
         self.add_settable(cmd2.Settable("wordlist", str, "Wordlist file path", self, completer=cmd2.Cmd.path_complete))
         self.add_settable(cmd2.Settable("domain", str, "Target domain", self))
-        os.makedirs(self.resultsPath, exist_ok=True)
         self.do_help("-v")
+
+    def _dispatch(self, action_name: str) -> None:
+        params = {"url": self.url, "domain": self.domain}
+        try:
+            commands = MODULE.actions[action_name].plan(params, self.results_dir)
+        except ToolInputError as exc:
+            self.perror(str(exc))
+            return
+        for command in commands:
+            self.run(command.argv, command.save_path, cwd=command.cwd)
 
     def do_lb_detector(self, arg):
         "Load Balancer Detector (lbd)"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            rt.runBackground(["lbd", self.domain])
+        self._dispatch("lb_detector")
 
     def do_waf_detector(self, arg):
         "WAF detection (wafw00f)"
-        if check_vars([{"name": "url", "value": self.url}]):
-            rt.runBackground(["wafw00f", self.url, "-o", self.resultsPath + "wafw00f.json"])
+        self._dispatch("waf_detector")
 
     def do_csharp_bypass(self, arg):
         "Open C# AV bypass template"

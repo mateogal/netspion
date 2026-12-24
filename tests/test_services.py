@@ -93,5 +93,32 @@ class DnsAndGitleaksTests(unittest.TestCase):
         self.assertEqual(Path(argv[-1]).name, f"gitleaks_{safe_filename('/tmp/repo')}.json")
 
 
+class EvasionPlannerTests(unittest.TestCase):
+    def test_waf_detector_writes_into_category(self):
+        from services.evasion import MODULE as EV
+        argv = EV.actions["waf_detector"].plan({"url": "http://web.htb"}, ROOT)[0].argv
+        self.assertEqual(argv[:2], ["wafw00f", "http://web.htb"])
+        self.assertEqual(Path(argv[-1]), ROOT / "wafw00f.json")
+
+    def test_lb_detector_requires_domain(self):
+        from services.evasion import MODULE as EV
+        with self.assertRaises(ToolInputError):
+            EV.actions["lb_detector"].plan({"domain": ""}, ROOT)
+
+
+class PassiveInfoPlannerTests(unittest.TestCase):
+    def test_whois_uses_per_domain_log_dir(self):
+        from services.passive_info import MODULE as PI
+        command = PI.actions["whois"].plan({"domain": "lab.htb"}, ROOT)[0]
+        self.assertEqual(command.argv, ["whois", "lab.htb"])
+        self.assertEqual(command.save_path, str(ROOT / safe_filename("lab.htb")) + os.sep)
+
+    def test_theharvester_builds_full_argv(self):
+        from services.passive_info import MODULE as PI
+        argv = PI.actions["theharvester"].plan({"domain": "lab.htb", "limit": "500"}, ROOT)[0].argv
+        self.assertEqual(argv[:5], ["theHarvester", "-d", "lab.htb", "-l", "500"])
+        self.assertEqual(argv[-2:], ["-b", "all"])
+
+
 if __name__ == "__main__":
     unittest.main()
