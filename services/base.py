@@ -18,6 +18,7 @@ the same validation and argv-building logic:
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Sequence
@@ -28,11 +29,17 @@ from typing import Callable, Sequence
 HTTPX = "httpx-toolkit"
 YES_NO = ("No", "Yes")
 
+# Where install_tools.py leaves what the distribution does not package.
+_NATIVE = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "netspion/tools/src"
+
 # Preferred first. Kali installs none of the big collections by default, so the
 # last ones are small lists that come with other tools.
 DNS_WORDLISTS = ("/usr/share/seclists/Discovery/DNS/subdomains-top1million-20000.txt",
-                 "/etc/theHarvester/wordlists/dns-names.txt", "/usr/share/dnsenum/dns.txt")
+                 str(_NATIVE / "seclists/Discovery/DNS/subdomains-top1million-20000.txt"),
+                 "/etc/theHarvester/wordlists/dns-names.txt", "/usr/share/dnsenum/dns.txt",
+                 str(_NATIVE / "dnsenum/dns.txt"))
 WEB_WORDLISTS = ("/usr/share/seclists/Discovery/Web-Content/raft-medium-words.txt",
+                 str(_NATIVE / "seclists/Discovery/Web-Content/raft-medium-words.txt"),
                  "/usr/share/dirb/wordlists/common.txt", "/usr/share/wordlists/dirb/common.txt",
                  "/usr/share/nmap/nselib/data/http-folders.txt")
 

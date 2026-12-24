@@ -180,7 +180,7 @@ def print_report(report: DiagnosticReport) -> None:
             + ("..." if len(report.missing_tools) > 15 else "")
         ))
         print(string_format.warning(
-            "Install with: sudo apt install <tool>  (Kali: most are pre-installed)"
+            "Install the missing ones with: bash install.sh"
         ))
 
 

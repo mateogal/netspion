@@ -139,7 +139,7 @@ function testCves(chosen) {
     const box = h("input", { type: "checkbox", disabled: step.missing.length > 0 });
     box.checked = !step.missing.length && !intrusive;
     rows.push({ box, step, params, label: h("label", {}, box, h("span", {}, label, count && h("span", { class: "muted small" }, " " + count),
-      intrusive && h("span", { class: "tag bad" }, "Modifica algo en el objetivo"), step.missing.length > 0 && h("span", { class: "bad small" }, ` Instala en Kali: ${step.missing.join(", ")}`))) });
+      intrusive && h("span", { class: "tag bad" }, "Modifica algo en el objetivo"), step.missing.length > 0 && h("span", { class: "bad small" }, ` Falta instalar: ${step.missing.join(", ")}`))) });
   };
   const ids = (list) => list.map((t) => t.name).join(",");
   const quiet = nuclei.filter((t) => !t.intrusive), harsh = nuclei.filter((t) => t.intrusive);

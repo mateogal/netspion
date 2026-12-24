@@ -27,7 +27,9 @@ from services.base import (
     required,
 )
 
-_DEFAULT_DNS_WORDLIST = "/usr/share/dnsenum/dns.txt"  # shipped with dnsenum
+# Shipped with dnsenum; other distributions may leave it out of the package.
+_DNSENUM_LIST = "/usr/share/dnsenum/dns.txt"
+_DEFAULT_DNS_WORDLIST = next((path for path in (_DNSENUM_LIST, *DNS_WORDLISTS) if Path(path).is_file()), _DNSENUM_LIST)
 _DNS_TYPES = ("std", "axfr", "srv")
 
 

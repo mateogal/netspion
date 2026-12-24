@@ -3,7 +3,7 @@ name: Real installation on a clean system
 # Downloads several GB, so it runs only when the installation itself changes.
 on:
   push:
-    paths: [install.sh, install.ps1, requirements.txt, .github/workflows/installer.yml]
+    paths: [install.sh, install_tools.py, install.ps1, requirements.txt, .github/workflows/installer.yml]
   workflow_dispatch:
 
 permissions:
@@ -49,6 +49,78 @@ jobs:
           su - ana -c 'netspion update --yes'
           su - ana -c 'netspion uninstall --yes'
           test -d /home/ana/netspion && test ! -e /home/ana/.local/bin/netspion
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'debian:13', 'ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04', 'fedora:latest', 'archlinux:latest']
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create an ordinary user, as on a new computer
+        run: |
+          if command -v apt-get; then apt-get update -q && apt-get install -y -q sudo ca-certificates curl
+          elif command -v dnf; then dnf install -y -q sudo util-linux
+          else pacman -Syu --noconfirm --noprogressbar sudo; fi
+          useradd -m -s /bin/bash ana
+          echo 'ana ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/ana
+          install -m 755 install.sh /tmp/install.sh
+      - name: Install everything
+        run: su - ana -c 'NETSPION_BRANCH=${{ github.ref_name }} bash /tmp/install.sh --yes --no-start' < /dev/null
+      - name: Nothing is missing and a second run changes nothing
+        run: |
+          su - ana -c 'du -sh .local/share/netspion/tools; ~/.local/bin/netspion check'
+          su - ana -c 'bash /tmp/install.sh --yes --no-start --no-bloodhound' | tee /tmp/again
+          grep -q 'No falta ninguno' /tmp/again
+      - name: Every tool starts
+        run: su - ana -c "bash $GITHUB_WORKSPACE/tests/tools_start.sh"
+      - name: The installed command opens the panel
+        run: |
+          su - ana -c 'timeout 20 ~/.local/bin/netspion --port 8791 > panel.log 2>&1 &'
+          sleep 8
+          curl -fsS http://127.0.0.1:8791/ | grep -q Netspion
+          grep -q 'Resultados: /home/ana/netspion' /home/ana/panel.log
+      - name: Update and uninstall
+        run: |
+          su - ana -c '~/.local/bin/netspion update --yes' | tee /tmp/update
+          ! grep '!' /tmp/update
+          su - ana -c '~/.local/bin/netspion uninstall --yes'
+          test -d /home/ana/netspion && test ! -e /home/ana/.local/bin/netspion && test ! -e /home/ana/.local/share/netspion/tools
+
+  bloodhound:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [docker, podman]
+    name: BloodHound (${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NETSPION_CONTAINERS: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash install.sh --yes --no-start --panel
+      - name: It opens, keeps its data after closing and leaves nothing running
+        run: |
+          settings=~/.local/share/netspion/bloodhound.env
+          for round in 1 2; do
+            ~/.local/bin/netspion bloodhound > bh.log 2>&1 &
+            for attempt in $(seq 150); do grep -q 'Pulsa Ctrl' bh.log && break; sleep 2; done
+            cat bh.log
+            password=$(sed -n 's/^bhe_default_admin_password=//p' $settings)
+            curl -fsS -X POST -H 'Content-Type: application/json' http://127.0.0.1:8080/api/v2/login \
+              -d "{\"login_method\":\"secret\",\"username\":\"admin\",\"secret\":\"$password\"}" | grep -q session_token
+            curl -fsS http://127.0.0.1:8080/ui/login | grep -qi bloodhound
+            ss -ltn | tee listening; ! grep -E ':(5432|7687|7474) ' listening | grep -v 127.0.0.1
+            ~/.local/bin/netspion bloodhound stop
+            wait || true
+            test -z "$($NETSPION_CONTAINERS ps -aq --filter name=netspion-bh)"
+          done
+          test "$(stat -c %a $settings)" = 600
 
   windows:
     runs-on: windows-2025

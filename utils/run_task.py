@@ -472,7 +472,7 @@ def _terminal_command(worker_argv: Sequence[str]) -> list[str]:
     if configured:
         candidates = [configured]
     else:
-        candidates = ["qterminal", "x-terminal-emulator", "gnome-terminal", "konsole", "xterm"]
+        candidates = ["qterminal", "x-terminal-emulator", "gnome-terminal", "ptyxis", "kgx", "konsole", "xfce4-terminal", "xterm"]
 
     terminal = next((c for c in candidates if c and shutil.which(c)), None)
     if not terminal:
@@ -482,7 +482,7 @@ def _terminal_command(worker_argv: Sequence[str]) -> list[str]:
 
     name = Path(terminal).name.lower()
 
-    if name == "gnome-terminal":
+    if name in {"gnome-terminal", "ptyxis", "kgx"}:
         return [terminal, "--", *worker_argv]
     # xfce4-terminal's -e accepts one command string rather than argv. Use -x.
     if name == "xfce4-terminal":

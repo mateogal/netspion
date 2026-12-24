@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import install_tools
 from dashboard import server as web
 from services import REGISTRY
 from utils import run_task as rt
@@ -24,7 +25,11 @@ WINDOWS = (ROOT / "install.ps1").read_bytes()
 
 
 def pairs(name: str) -> dict[str, str]:
-    return dict(item.split(":") for item in re.search(rf'^{name}="([^"]+)"', SCRIPT, re.MULTILINE)[1].split())
+    return dict(item.split(":") for item in words(name) if not item.startswith("="))
+
+
+def words(name: str) -> list[str]:
+    return re.search(rf'^{name}="([^"]+)"', SCRIPT, re.MULTILINE)[1].split()
 
 
 class InstallerContentTests(unittest.TestCase):
@@ -32,15 +37,26 @@ class InstallerContentTests(unittest.TestCase):
         used = {tool for module in REGISTRY.values() for action in module.actions.values() for tool in action.tools}
         self.assertEqual(used - set(pairs("PANEL_TOOLS")), {"waybackurls"})  # Kali does not package it
 
+    def test_other_distributions_get_the_same_tools(self):
+        kali = set(pairs("PANEL_TOOLS"))
+        for family in ("APT", "DNF", "PACMAN"):
+            with self.subTest(family=family):
+                self.assertEqual(kali - set(pairs(f"{family}_PANEL")) - set(words("NATIVE_PANEL")), set())
+                cli = set(pairs("CLI_TOOLS")) - set(pairs(f"{family}_PANEL")) - set(pairs(f"{family}_CLI")) - set(words("NATIVE_CLI"))
+                # netexec replaces crackmapexec; Metasploit has its own repository for apt and dnf.
+                self.assertLessEqual(cli, {"crackmapexec", "msfconsole"})
+        self.assertLessEqual({*words("NATIVE_PANEL"), *words("NATIVE_CLI"), "seclists"}, set(install_tools.NAMES))
+        self.assertIn("crackmapexec", install_tools.PYTHON["netexec"][2])
+
     def test_scripts_keep_the_format_their_shell_needs(self):
         self.assertNotIn(b"\r", (ROOT / "install.sh").read_bytes())
         self.assertTrue(WINDOWS.isascii())
         # Nothing may run before the whole file has arrived through a pipe.
         self.assertTrue(SCRIPT.endswith('\nmain "$@"\n'))
 
-    def test_downloads_come_only_from_the_project_repository(self):
+    def test_downloads_come_only_from_official_sources(self):
         urls = set(re.findall(r"https://[^\s'\"}]+", SCRIPT + WINDOWS.decode()))
-        self.assertTrue(urls and all("/mateogal/netspion" in url for url in urls), urls)
+        self.assertTrue(urls and all("/mateogal/netspion" in url or ".metasploit.com/" in url for url in urls), urls)
 
     @unittest.skipUnless(shutil.which("powershell"), "needs Windows PowerShell")
     def test_windows_installer_is_valid_powershell(self):
@@ -115,6 +131,31 @@ class InstallerFilesTests(unittest.TestCase):
                 if saved:
                     chosen.write_text(saved + "\n", encoding="utf-8")
                 self.assertEqual(self.bash(show, *options).stdout.strip(), expected)
+
+    def test_the_system_decides_where_the_tools_come_from(self):
+        functions = SCRIPT.removesuffix('main "$@"\n')
+        release = self.home / "os-release"
+        for content, family in (("ID=kali\nID_LIKE=debian", "kali"), ("ID=debian", "apt"), ('ID=linuxmint\nID_LIKE="ubuntu debian"', "apt"),
+                                ("ID=fedora", "dnf"), ("ID=arch", "pacman"), ("ID=manjaro\nID_LIKE=arch", "pacman"),
+                                ('ID=rocky\nID_LIKE="rhel centos fedora"', ""), ("ID=alpine", "")):
+            with self.subTest(content=content):
+                release.write_text(content + "\n", encoding="utf-8")
+                show = functions + '\nhave() { return 1; }; package_installed() { return 1; }\nPROFILE=full BLOODHOUND=1; find_missing; ' \
+                                   'echo "$FAMILY|${MISSING[*]}|${NATIVE[*]}"'
+                found, packages, native = self.bash(show, NETSPION_OS_RELEASE=str(release)).stdout.strip("\n").split("|")
+                self.assertEqual(found, family)
+                if family == "kali":
+                    self.assertIn("bloodhound", packages.split())
+                    self.assertEqual(native, "")
+                elif family:
+                    self.assertIn("podman", packages.split())
+                    self.assertTrue({"nuclei", "netexec"} <= set(native.split()))
+                    self.assertEqual("wpscan" in native.split(), family != "pacman")
+                    self.assertEqual("metasploit" in native.split(), family != "pacman")
+        release.write_text("ID=alpine\n", encoding="utf-8")
+        refused = self.bash(SCRIPT, "--yes", NETSPION_OS_RELEASE=str(release))
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("no está entre los sistemas compatibles", refused.stderr)
 
     def test_checking_changes_nothing(self):
         self.assertNotEqual(self.bash(SCRIPT, "--check").returncode, 0)

@@ -148,7 +148,7 @@ function paramsOf(step) {
 
 // Why a step cannot run yet; empty when one click is enough.
 function blocked(step) {
-  if (step.missing.length === step.tools) return `Instala en Kali: ${step.missing.join(", ")}`;
+  if (step.missing.length === step.tools) return `Falta instalar: ${step.missing.join(", ")}`;
   const params = paramsOf(step), names = [...step.needs.map((p) => p.name), ...step.requires];
   const empty = names.filter((name) => !params[name]);
   const labels = Object.fromEntries([...step.needs, ...step.accepts].map((p) => [p.name, p.label]));
