@@ -91,7 +91,7 @@ class DnsAndGitleaksTests(unittest.TestCase):
 
     def test_gitleaks_reports_into_category_dir(self):
         argv = plan("gitleaks", {"git_repo": "/tmp/repo"})[0].argv
-        self.assertEqual(argv[:5], ["gitleaks", "detect", "-v", "-s", "/tmp/repo"])
+        self.assertEqual(argv[:6], ["gitleaks", "detect", "-v", "--redact", "-s", "/tmp/repo"])
         self.assertEqual(Path(argv[-1]).name, f"gitleaks_{safe_filename('/tmp/repo')}.json")
 
 
@@ -153,10 +153,21 @@ class OsintPlannerTests(unittest.TestCase):
         self.assertNotIn("--enum", argv)  # would query whole network ranges
         self.assertNotIn("<redacted>", redact_command(argv))
 
+    def test_binary_names_and_output_options_of_kali_packages(self):
+        gau = self.mod().actions["gau"].plan({"domain": "lab.htb"}, ROOT)[0].argv
+        self.assertEqual(gau[0], "getallurls")
+        findomain = self.mod().actions["findomain"].plan({"domain": "lab.htb"}, ROOT)[0].argv
+        self.assertEqual(findomain[:4], ["findomain", "-t", "lab.htb", "-u"])  # its -o takes no file
+
+    def test_gitleaks_never_prints_the_secrets_it_finds(self):
+        for name in ("active_info", "web"):
+            argv = REGISTRY[name].actions["gitleaks"].plan({"git_repo": "."}, ROOT)[0].argv
+            self.assertIn("--redact", argv)
+
     def test_full_recon_launches_five_tools(self):
         commands = self.mod().actions["full_recon"].plan({"domain": "lab.htb"}, ROOT)
         self.assertEqual([c.argv[0] for c in commands],
-                         ["amass", "assetfinder", "sublist3r", "dnsenum", "gau"])
+                         ["amass", "assetfinder", "sublist3r", "dnsenum", "getallurls"])
 
 
 class NmapScriptTests(unittest.TestCase):

@@ -46,7 +46,7 @@ KALI_TOOLS = (
     "wafw00f",
     "commix",
     "sqlmap",
-    "gau",
+    "getallurls",
     "waybackurls",
     "amass",
     "assetfinder",

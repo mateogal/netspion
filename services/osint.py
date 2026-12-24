@@ -89,11 +89,11 @@ _SINGLES = {
     "sublist3r": ("Sublist3r subdomain enumeration",
                   lambda d, r: ["sublist3r", "-d", d, "-o", str(r / f"sublist3r_{safe_filename(d)}.txt")]),
     "findomain": ("Findomain subdomain enumeration",
-                  lambda d, r: ["findomain", "-t", d, "-o", str(r / f"findomain_{safe_filename(d)}.txt")]),
+                  lambda d, r: ["findomain", "-t", d, "-u", str(r / f"findomain_{safe_filename(d)}.txt")]),
     "enum4linux": ("enum4linux SMB/CIFS enumeration",
                    lambda d, r: ["enum4linux", "-a", d]),
     "gau": ("GAU — Get All URLs from Wayback/etc",
-            lambda d, r: ["gau", "--o", str(r / f"gau_{safe_filename(d)}.txt"), d]),
+            lambda d, r: ["getallurls", "--o", str(r / f"gau_{safe_filename(d)}.txt"), d]),
     "waybackurls": ("Wayback Machine URL extractor",
                     lambda d, r: ["waybackurls", d]),
 }
@@ -107,7 +107,7 @@ def _full_recon(params: dict, results_dir: Path) -> list[PlannedCommand]:
         PlannedCommand(["assetfinder", "--subs-only", domain]),
         PlannedCommand(["sublist3r", "-d", domain, "-o", str(results_dir / f"sublist3r_{safe}.txt")]),
         _dnsenum(domain, _DEFAULT_DNS_WORDLIST, results_dir),
-        PlannedCommand(["gau", "--o", str(results_dir / f"gau_{safe}.txt"), domain]),
+        PlannedCommand(["getallurls", "--o", str(results_dir / f"gau_{safe}.txt"), domain]),
     ]
 
 
@@ -127,8 +127,9 @@ MODULE.add(ToolAction("httpx", "httpx HTTP probing (domain or urls_file)", _http
 MODULE.add(ToolAction("dns_enum", "dnsenum DNS enumeration", _dns_enum, ("domain",), ("wordlist",), ("dnsenum",)))
 MODULE.add(ToolAction("dns_recon", "dnsrecon DNS enumeration", _dns_recon, ("domain",), (), ("dnsrecon",)))
 for _name, (_summary, _builder) in _SINGLES.items():
-    MODULE.add(ToolAction(_name, _summary, partial(_single, builder=_builder), ("domain",), (), (_name,)))
+    MODULE.add(ToolAction(_name, _summary, partial(_single, builder=_builder), ("domain",), (),
+                          ("getallurls" if _name == "gau" else _name,)))
 MODULE.add(ToolAction("full_recon", "Run amass, assetfinder, sublist3r, dnsenum and gau", _full_recon,
-                      ("domain",), (), ("amass", "assetfinder", "sublist3r", "dnsenum", "gau")))
+                      ("domain",), (), ("amass", "assetfinder", "sublist3r", "dnsenum", "getallurls")))
 
 register_module(MODULE)

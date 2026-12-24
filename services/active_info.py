@@ -87,7 +87,7 @@ def _nslookup_dig(params: dict, results_dir: Path) -> list[PlannedCommand]:
 
 def _gitleaks(params: dict, results_dir: Path) -> list[PlannedCommand]:
     repo = required(params, "git_repo")
-    argv = ["gitleaks", "detect", "-v", "-s", repo,
+    argv = ["gitleaks", "detect", "-v", "--redact", "-s", repo,
             "-r", str(results_dir / f"gitleaks_{safe_filename(repo)}.json")]
     return [PlannedCommand(argv)]
 

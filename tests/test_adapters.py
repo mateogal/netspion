@@ -56,7 +56,7 @@ class WebAdapterTests(unittest.TestCase):
             shell = subject(WebHacking, request_file=directory)
             shell.do_gitleaks("")
             command = shell.run.call_args.args[0]
-            self.assertEqual(command[:5], ["gitleaks", "detect", "-v", "-s", directory])
+            self.assertEqual(command[:6], ["gitleaks", "detect", "-v", "--redact", "-s", directory])
             self.assertEqual(Path(command[-1]).parent, Path(shell.resultsPath))
 
     def test_gitleaks_invalid_directory_does_not_launch(self):

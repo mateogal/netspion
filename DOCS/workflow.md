@@ -92,6 +92,8 @@ processes. El archivo config.json solo se usa si un consumidor invoca utils.sett
 
 - HTTPX usa -l para un archivo existente o -u para URL/dominio configurado. El binario
   es httpx-toolkit: en Kali, httpx es otro programa (un cliente HTTP de Python).
+- gau ejecuta getallurls, el nombre del binario en el paquete de Kali.
+- gitleaks usa --redact: indica archivo y línea, pero no escribe el secreto en logs ni informe.
 - amass (versión 5) guarda los hallazgos en su propia base, no en un archivo: ejecuta
   amass y luego amass_names para listarlos. amass_intel ya no existe en esa versión.
   La primera vez, amass pide permisos de root para descargar datos de libpostal.

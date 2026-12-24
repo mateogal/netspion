@@ -139,7 +139,7 @@ def _gitleaks(params, results_dir):
     repo = required(params, "git_repo")
     if not Path(repo).is_dir():
         raise ToolInputError("git_repo must be an existing git repository directory")
-    return [PlannedCommand(["gitleaks", "detect", "-v", "-s", repo,
+    return [PlannedCommand(["gitleaks", "detect", "-v", "--redact", "-s", repo,
                             "-r", str(results_dir / f"gitleaks_{safe_filename(repo)}.json")])]
 
 

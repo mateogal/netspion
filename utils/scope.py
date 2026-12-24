@@ -298,8 +298,8 @@ POLICIES: dict[str, Policy] = {
     "dnsenum": _policy(values="-f -o --threads --scrap --pages", switches="--noreverse", positional=_host),
     "dnsrecon": _policy({"-d": _host}, "-t --csv"),
     "sublist3r": _policy({"-d": _host}, "-o"),
-    "findomain": _policy({"-t": _host}, "-o"),
-    "gau": _policy(values="--o", positional=_host),
+    "findomain": _policy({"-t": _host}, "-u"),
+    "getallurls": _policy(values="--o", positional=_host),
     "waybackurls": _policy(positional=_host),
     "subfinder": _policy({"-d": _host}, "-o", "-oJ"),
     # Web
