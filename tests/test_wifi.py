@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """AP tests use an in-memory network model; never touch interfaces/firewall."""
 
 import contextlib

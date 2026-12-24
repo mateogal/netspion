@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Bounded, path-checked reading of task logs for reports and the dashboard."""
 
 from __future__ import annotations

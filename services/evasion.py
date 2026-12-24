@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Evasion planners (load-balancer and WAF detection).
 
 Only genuine external-tool launches live here; the C# template editor and the

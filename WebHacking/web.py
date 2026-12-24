@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Web Hacking module — thin cmd2 adapter over ``services.web``.
 
 Tool launches delegate to the service layer. SQLMap keeps its own decoupled

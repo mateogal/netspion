@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 # Instalador de Netspion para Windows. Prepara WSL y Kali Linux y, dentro de Kali,
 # ejecuta install.sh. Crea accesos directos en el escritorio y el menu Inicio.
 #

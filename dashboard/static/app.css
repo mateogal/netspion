@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md */
 :root{color-scheme:light dark;
 --bg:light-dark(#f3f5f8,#0f1216);--panel:light-dark(#fff,#171b20);--raised:light-dark(#fff,#1d2228);--side:light-dark(#fafbfc,#13171b);
 --ink:light-dark(#1a1d21,#e8eaed);--muted:light-dark(#5a6470,#99a3ae);--line:light-dark(#dfe4e9,#2a3037);--hover:light-dark(#eef2f6,#20262d);
@@ -92,6 +94,8 @@ kbd{font:11.5px/1 var(--mono);border:1px solid var(--line);border-radius:4px;pad
 #side a:not(.brand a):hover{background:var(--hover)}#side a[aria-current]{background:var(--soft)!important;font-weight:600}
 #side .fold>summary{padding:6px 8px}#side .fold>summary>.icon:not(.i-chevron){color:var(--muted)}
 #side .fold-body{margin-left:14px;border-left:1px solid var(--line);padding-left:6px}
+#side .legal{border-top:1px solid var(--line);margin:16px 8px 0;padding-top:10px;font-size:12px;color:var(--muted)}#side .legal p{margin:0 0 4px}
+#side .legal p a:not(.brand a){display:inline;padding:0;color:inherit;text-decoration:underline}#side .legal p a:not(.brand a):hover{background:none;color:var(--ink)}
 .side-end{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
 
 /* Page */

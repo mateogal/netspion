@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 # Instalador de Netspion para Kali Linux (equipo, máquina virtual o WSL).
 #
 #   bash install.sh            panel y sus herramientas

@@ -54,3 +54,5 @@ secretos ficticios que jamás deban aparecer en metadata/log de aplicación.
   con una versión de herramienta o emulador que no se probó.
 - No incluyas resultados, capturas, credenciales o scope real en Git.
 - Ver audit.md para estado de correcciones y validaciones pendientes.
+- Los archivos de código nuevos empiezan con las dos líneas de licencia que llevan los
+  demás; una prueba lo comprueba. El material de terceros se declara en NOTICE.md.

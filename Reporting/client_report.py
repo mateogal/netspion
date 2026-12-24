@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Client-facing report of a project, as one self-contained HTML document.
 
 It is laid out for A4 so the browser's "Print > Save as PDF" gives the file to

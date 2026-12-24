@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Compatibility entry points use managed argv and mock-only tool invocations."""
 
 from __future__ import annotations

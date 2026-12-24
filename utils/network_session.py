@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Journaled, task-owned network changes for the authorized lab AP workflow.
 
 Only add/delete the session's rules and address. Never restore an entire host

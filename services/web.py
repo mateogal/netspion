@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Web hacking planners (scanners, fuzzers, CMS checks, nuclei, httpx).
 
 SQLMap keeps its own already-decoupled entry point (``WebHacking.sqlmap_auto``);

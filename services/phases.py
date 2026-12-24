@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Phases of a penetration test, as a guided order over the service actions.
 
 Data only: a phase lists actions that already exist in ``REGISTRY``, so nothing

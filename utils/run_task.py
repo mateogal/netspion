@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Safe process execution and supervision for Netspion.
 
 All external tools should be started through this module.  Commands are argv

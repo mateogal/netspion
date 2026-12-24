@@ -126,16 +126,26 @@ python -m unittest discover -s tests
 
 ## Licencia
 
-Netspion se publica bajo la [GNU GPL versión 3](LICENSE.md). En resumen:
+Netspion se hace por y para la comunidad. Es software libre bajo la
+[GNU AGPL versión 3](LICENSE.md), con las [condiciones de autoría](NOTICE.md) que esa
+licencia permite añadir. En resumen:
 
-- Puedes usarlo, estudiarlo, modificarlo y compartirlo gratis, también en trabajos
-  cobrados.
-- Si distribuyes Netspion o una versión modificada, debe seguir bajo la GPLv3, con su
-  código fuente y los avisos de autoría. Si solo lo usas o lo cambias para ti, no tienes
-  que publicar nada.
+- **Úsalo gratis**, también en tus trabajos cobrados, y modifícalo a tu gusto. Los
+  informes que hagas son tuyos.
+- **Si lo compartes, sigue siendo libre**: Netspion y sus versiones modificadas se
+  distribuyen con esta misma licencia y con su código fuente. Nadie puede cerrarlo.
+- **Si ofreces por red una versión modificada**, da su código a quienes la usen.
+- **No lo presentes como tuyo**: conserva la autoría y el enlace a este proyecto, indica
+  qué versiones están modificadas y no uses el nombre Netspion para promocionar otro
+  producto.
 - Se ofrece sin ninguna garantía.
 
-Este resumen no sustituye al texto de la licencia.
+Si solo lo usas o lo cambias para ti, no tienes que publicar nada. Si lo mejoras, comparte
+el cambio con un *pull request*: se publicará con esta misma licencia. Este resumen no
+sustituye al texto de la licencia.
+
+*Free software under the GNU AGPL v3 with [attribution terms](NOTICE.md): use it, change
+it and share it, but keep it open and keep the credit.*
 
 Las herramientas externas no forman parte de este repositorio y tienen su propia
 licencia. Por ejemplo, WPScan se puede usar en pruebas de penetración, pero revenderlo u

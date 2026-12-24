@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """HTTP boundary of the local dashboard. Only harmless Python tasks are started."""
 
 from __future__ import annotations

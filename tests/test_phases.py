@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Pentest phases, profiles and the launch queue. No real tool is started."""
 
 from __future__ import annotations

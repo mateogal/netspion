@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """OSINT reconnaissance planners (amass, assetfinder, httpx, dns*, gau, ...).
 
 Browser shortcuts (Shodan, Censys, DeHashed) remain UI actions in the shell.

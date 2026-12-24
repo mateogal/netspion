@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Runtime enforcement of the engagement scope.
 
 ``run_task`` calls :func:`enforce` with the final argv before any process is

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Evasion module — thin cmd2 adapter over ``services.evasion``.
 
 Tool launches (lbd, wafw00f) delegate to the service layer; the C# template

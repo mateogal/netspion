@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 "use strict";
 // Building blocks shared by the page. Everything is made with DOM nodes and
 // textContent: tool output is untrusted.

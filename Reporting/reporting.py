@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Reports from the canonical task registry, with optional bounded log excerpts."""
 
 from __future__ import annotations

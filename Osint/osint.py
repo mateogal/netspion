@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """OSINT module — thin cmd2 adapter over ``services.osint``.
 
 Recon tool launches delegate to the service layer; the browser shortcuts stay

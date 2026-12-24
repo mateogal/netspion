@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Netspion — Modular Ethical Hacking Suite for Kali Linux.
 
 Entry point that initialises diagnostics, registers all sub-menus,
@@ -99,6 +101,8 @@ class NetspionShell(BaseShell):
         self.intro = sf.text(
             "\nWelcome to Netspion. "
             "Use 'help' / 'help -v' / 'help <topic>'.\n"
+            "Created by Mateo Galagorri, https://github.com/mateogal/netspion\n"
+            "Free software under the GNU AGPL v3, WITHOUT ANY WARRANTY. See LICENSE.md and NOTICE.md.\n"
         )
         self.prompt = sf.success("(netspion): ")
 

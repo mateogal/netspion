@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Client engagements: their scope, tasks, evidence selection and findings.
 
 Everything about a project lives in ``<results_root>/projects/<id>/`` so one

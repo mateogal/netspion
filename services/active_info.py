@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Active information gathering planners (Nmap, DNS, gitleaks).
 
 Pure argv builders shared by the cmd2 CLI and the local web dashboard. The

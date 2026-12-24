@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Netspion service layer: UI-agnostic tool planners shared by the CLI and web.
 
 Importing this package registers every available module in ``REGISTRY`` so a

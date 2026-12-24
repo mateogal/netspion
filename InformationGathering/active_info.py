@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Active Information Gathering — thin cmd2 adapter over ``services.active_info``.
 
 The shell only collects parameters and renders help; validation and argv

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Known argv secret filtering: byte boundaries, terminal display and logs."""
 
 from __future__ import annotations

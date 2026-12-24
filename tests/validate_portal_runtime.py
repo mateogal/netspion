@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Optional parser-only portal gate; never starts HTTP/AP or invokes cowpatty.
 
 python tests/validate_portal_runtime.py --php /path/php --php-cgi /path/php-cgi --lighttpd /path/lighttpd --modules /path/modules

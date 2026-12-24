@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Reusable, UI-agnostic service layer for Netspion.
 
 A *planner* turns validated parameters into one or more :class:`PlannedCommand`

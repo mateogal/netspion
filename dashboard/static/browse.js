@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 "use strict";
 // Finding your way among clients and projects: side tree, home page and quick search.
 
@@ -129,6 +131,15 @@ function renameClient(client) {
 
 let treeQuery = "";
 
+// Legal notice of the AGPLv3: whoever runs a modified version for others must
+// point SOURCE_URL to the code of that version and keep the attribution.
+const ORIGIN_URL = "https://github.com/mateogal/netspion", SOURCE_URL = ORIGIN_URL;
+const outside = (url, text) => h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, text);
+const legalNotice = () => h("footer", { class: "legal" },
+  h("p", {}, outside(ORIGIN_URL, "Netspion"), ", creado por Mateo Galagorri. © 2024-2026"),
+  h("p", {}, "Software libre con licencia ", outside(SOURCE_URL + "/blob/master/LICENSE.md", "AGPLv3"), ", sin garantía. ",
+    outside(SOURCE_URL, "Código fuente")));
+
 function renderSide() {
   const mac = navigator.platform.startsWith("Mac");
   fill($("side"), h("div", { class: "brand" }, link("#", {}, "Netspion"),
@@ -137,7 +148,7 @@ function renderSide() {
   h("div", { id: "side-home" }),
   h("div", { class: "side-title" }, h("span", { class: "grow" }, "Clientes"), iconButton("plus", "Nuevo proyecto", () => newProject())),
   h("div", { id: "side-filter" }, searchBox("Filtrar clientes", treeQuery, (value) => { treeQuery = value; renderTree(); })),
-  h("nav", { id: "tree", "aria-label": "Clientes y proyectos" }));
+  h("nav", { id: "tree", "aria-label": "Clientes y proyectos" }), legalNotice());
   renderTree();
 }
 

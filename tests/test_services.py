@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Service-layer planners: argv construction and validation without cmd2.
 
 These exercise the shared layer the CLI and the web dashboard both consume. No

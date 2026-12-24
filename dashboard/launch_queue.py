@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 """Launches queued tests a few at a time, so a whole phase does not flood a client.
 
 In memory only: closing the panel drops what has not started. Every launch still
