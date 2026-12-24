@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -81,6 +82,18 @@ def private_open(path: str | os.PathLike, mode: str = "x"):
         raise
 
 
+def _replace(source: str, target: Path) -> None:
+    """os.replace, waiting briefly on Windows while another thread reads target."""
+    deadline = time.monotonic() + 2.0
+    while True:
+        try:
+            return os.replace(source, target)
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
+
 def atomic_write(path: str | os.PathLike, content: str) -> None:
     """Replace a private text file using a unique temporary in the same directory."""
     target = Path(path)
@@ -93,6 +106,6 @@ def atomic_write(path: str | os.PathLike, content: str) -> None:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, target)
+        _replace(temporary, target)
     finally:
         Path(temporary).unlink(missing_ok=True)

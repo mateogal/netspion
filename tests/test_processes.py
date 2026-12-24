@@ -243,5 +243,20 @@ class StorageTests(unittest.TestCase):
             self.assertFalse((parent / "results").exists())
 
 
+class AtomicWriteTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to replace an open file")
+    def test_write_waits_for_a_reader_to_finish(self):
+        import threading
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory).resolve() / "record.json"
+            atomic_write(path, "old")
+            reader = path.open(encoding="utf-8")
+            timer = threading.Timer(0.2, reader.close)
+            timer.start()
+            atomic_write(path, "new")
+            timer.join()
+            self.assertEqual(path.read_text(encoding="utf-8"), "new")
+
+
 if __name__ == "__main__":
     unittest.main()

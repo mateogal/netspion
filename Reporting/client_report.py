@@ -188,7 +188,7 @@ def _evidence_block(number: int, item: dict, record: rt.ProcessRecord | None) ->
     status = _STATUS[record.status]
     if record.status == "failed" and record.returncode is not None:
         status += f" (código {record.returncode})"
-    out.append(_facts([("Comando", f"<code>{escape(_mask(command_line(record), item["mask"]))}</code>"),
+    out.append(_facts([("Comando", f"<code>{escape(_mask(command_line(record), item['mask']))}</code>"),
                        ("Inicio", _moment(record.started_at)), ("Fin", _moment(record.ended_at)),
                        ("Resultado", status)]))
     read = evidence.read_lines(record.public_dict(), item["stream"], item["first"], item["last"], rt.get_results_root())
