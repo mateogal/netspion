@@ -284,7 +284,7 @@ class ADHacking(BaseShell):
                 return
             if self.dc_ip or self.addr:
                 extra.extend(["-dc-ip", self.dc_ip or self.addr])
-            self.run(["certipy", "find", "-u", f"{self.user}@{self.domain}", *extra], self.resultsPath, cwd=self.results_dir)
+            self.run(["certipy-ad", "find", "-u", f"{self.user}@{self.domain}", *extra], self.resultsPath, cwd=self.results_dir)
 
     def do_certipy_auth(self, arg):
         "Certipy — authenticate using cert_file (PFX certificate)"
@@ -303,7 +303,7 @@ class ADHacking(BaseShell):
                 extra.extend(["-username", self.user])
             if self.dc_ip or self.addr:
                 extra.extend(["-dc-ip", self.dc_ip or self.addr])
-            self.run(["certipy", "auth", "-pfx", str(certificate), *extra], self.resultsPath, cwd=self.results_dir)
+            self.run(["certipy-ad", "auth", "-pfx", str(certificate), *extra], self.resultsPath, cwd=self.results_dir)
 
     # ── LDAP / DNS / enum ─────────────────────────────────────────────
 

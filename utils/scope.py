@@ -380,7 +380,7 @@ POLICIES: dict[str, Policy] = {
     "smbclient": _policy({"-L": _unc}, switches="-N"),
     "crackmapexec": _policy(values="-u -p -H", words="smb winrm ssh", positional=_host),
     "bloodhound-python": _policy({"-d": _host, "-dc": _host, "-ns": _host}, "-u -c -p --hashes", "--zip"),
-    "certipy": _policy({"-u": _identity, "-dc-ip": _host, "-domain": _host},
+    "certipy-ad": _policy({"-u": _identity, "-dc-ip": _host, "-domain": _host},
                        "-p -hashes -pfx -username", words="find auth"),
     "ldapdomaindump": _policy(values="-u -p -o", positional=_url),
     "adidnsdump": _policy(values="-u -p", positional=_host),

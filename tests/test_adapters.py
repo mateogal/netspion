@@ -185,7 +185,7 @@ class ActiveDirectoryAdapterTests(unittest.TestCase):
             shell = self.shell(cert_file=str(certificate), dc_ip="192.0.2.10")
             shell.do_certipy_auth("")
             self.assertEqual(shell.run.call_args.args[0], [
-                "certipy", "auth", "-pfx", str(certificate.resolve()), "-domain", "lab.htb",
+                "certipy-ad", "auth", "-pfx", str(certificate.resolve()), "-domain", "lab.htb",
                 "-username", "student", "-dc-ip", "192.0.2.10",
             ])
             self.assertEqual(shell.run.call_args.kwargs["cwd"], shell.results_dir)

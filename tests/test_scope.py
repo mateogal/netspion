@@ -197,7 +197,7 @@ class TargetTests(ScopeCase):
         for argv in (("impacket-psexec", "LAB/user:fixture-secret@198.51.100.1", "-k"),
                      ("nuclei", "-u", "http://user:fixture-secret@example.com/"),
                      ("crackmapexec", "smb", "192.0.2.1", "--pass=fixture-secret"),
-                     ("certipy", "find", "-u", "user@example.com", "-p", "fixture-secret")):
+                     ("certipy-ad", "find", "-u", "user@example.com", "-p", "fixture-secret")):
             with self.subTest(tool=argv[0]), self.assertRaises(scope.ScopeError) as caught:
                 scope.enforce(list(argv), self.root)
             self.assertNotIn("fixture-secret", str(caught.exception))

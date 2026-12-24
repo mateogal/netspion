@@ -64,7 +64,6 @@ one prevails.
 Estos archivos no son de Netspion. Pertenecen a sus dueños, conservan su propia licencia y
 esta no los cubre. / These files belong to their owners and are not covered by this license:
 
-- `ActiveDirectory/Microsoft.ActiveDirectory.Management.dll` (Microsoft).
 - `Wifi/captive_portal/portals/`: logos, imágenes, páginas y bibliotecas de JavaScript
   (TP-LINK, ZTE, Antel, jQuery, JSEncrypt).
 

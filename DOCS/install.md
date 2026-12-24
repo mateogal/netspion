@@ -54,6 +54,24 @@ cada herramienta. waybackurls no tiene paquete en Kali; gau consulta la misma fu
 
 En Windows, `install.ps1 -Uninstall` quita también los accesos directos.
 
+## Módulo de Active Directory para PowerShell
+
+Netspion no incluye la biblioteca de Microsoft. Si necesitas `Get-ADUser` y el resto de
+comandos en un Windows de tu laboratorio, instala el módulo oficial (RSAT) desde un
+PowerShell de administrador. En Windows 10 y 11 Pro, Enterprise o Education:
+
+```powershell
+Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
+```
+
+En Windows Server:
+
+```powershell
+Install-WindowsFeature RSAT-AD-PowerShell
+```
+
+En el equipo de un cliente, hazlo solo con su permiso y quítalo al terminar.
+
 ## Dónde queda cada cosa
 
 - Resultados y proyectos: `~/netspion`, solo legible por tu usuario. Para cambiarlo,

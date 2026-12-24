@@ -11,3 +11,6 @@ DOCS/engagement-scope.local.yaml
 *.json.tmp
 *.out.log
 *.err.log
+
+# Third-party library: keep your copy locally, never publish it
+Microsoft.ActiveDirectory.Management.dll

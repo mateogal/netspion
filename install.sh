@@ -28,7 +28,7 @@ PANEL_TOOLS="nmap:nmap dig:bind9-dnsutils nslookup:bind9-dnsutils whois:whois th
   commix:commix gitleaks:gitleaks"
 CLI_TOOLS="sqlmap:sqlmap msfconsole:metasploit-framework searchsploit:exploitdb
   impacket-secretsdump:impacket-scripts responder:responder crackmapexec:crackmapexec netexec:netexec
-  bloodhound-python:bloodhound.py certipy-ad:certipy-ad ldapdomaindump:python3-ldapdomaindump smbclient:smbclient
+  bloodhound-python:bloodhound.py certipy-ad:certipy-ad enum4linux-ng:enum4linux-ng ldapdomaindump:python3-ldapdomaindump smbclient:smbclient
   hashcat:hashcat john:john hydra:hydra crowbar:crowbar hashid:hashid hash-identifier:hash-identifier
   aircrack-ng:aircrack-ng hostapd:hostapd dnsmasq:dnsmasq lighttpd:lighttpd reaver:reaver nc:netcat-traditional
   wget:wget"
