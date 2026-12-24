@@ -23,20 +23,25 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
 Instala WSL y Kali si faltan, y crea accesos directos en el escritorio y el menú
-Inicio. Si WSL no estaba, Windows pide permiso de administrador y hay que reiniciar y
-repetir la segunda línea. Kali pide un usuario y una contraseña nuevos; después escribe
-`exit` para que el instalador siga.
+Inicio. Si WSL no estaba, Windows pide permiso de administrador y hay que reiniciar: el
+instalador lo ofrece y sigue solo cuando vuelves a iniciar sesión. Kali pide un usuario y
+una contraseña nuevos; después escribe `exit` para que el instalador siga.
+
+También comprueba la virtualización y el espacio libre, actualiza WSL si es antiguo, pasa
+Kali a WSL 2 y activa `systemd`, que BloodHound necesita. Lo que modifica en
+`/etc/wsl.conf` queda respaldado en `/etc/wsl.conf.antes-de-netspion`.
 
 ## Qué instala
 
 | Opción | Contenido |
 | --- | --- |
+| (ninguna) | Todo: panel, herramientas del panel y de la consola (Metasploit, contraseñas, Active Directory, Wi-Fi), BloodHound con su interfaz, SecLists, plantillas de Nuclei, datos de Amass (1,9 GB) y base de WPScan |
+| `--panel` / `-Panel` | Lo mismo, sin las herramientas de la consola |
 | `--minimal` / `-Minimal` | Panel, Python y Git |
-| (ninguna) | Además, las herramientas del panel, SecLists, plantillas de Nuclei, datos de Amass (1,9 GB) y la base de WPScan |
-| `--full` / `-Full` | Además, las herramientas de la CLI: Metasploit, contraseñas, Active Directory y Wi-Fi |
 
-Otras opciones: `--no-amass-data`, `--yes` (acepta todo), `--no-start` y `--check`
-(solo mira). En Windows: `-NoAmassData`, `-Yes`, `-NoStart`, `-Check`.
+Otras opciones: `--no-bloodhound`, `--no-amass-data`, `--yes` (acepta todo), `--no-start`
+y `--check` (solo mira). En Windows: `-NoBloodHound`, `-NoAmassData`, `-Yes`, `-NoStart`,
+`-Check`. La elección se recuerda; `--full` / `-Full` vuelve a la instalación completa.
 
 Antes de instalar paquetes muestra la lista y el tamaño, y pide confirmación. Todo viene
 de los repositorios de Kali, de PyPI, de este repositorio y de los sitios oficiales de
@@ -48,11 +53,28 @@ cada herramienta. waybackurls no tiene paquete en Kali; gau consulta la misma fu
 | --- | --- |
 | `netspion` | Abre el panel en el navegador; Ctrl+C lo cierra |
 | `netspion cli` | Abre la consola |
+| `netspion bloodhound` | Abre BloodHound en el navegador; Ctrl+C lo cierra |
 | `netspion check` | Muestra qué hay y qué falta |
 | `netspion update` | Actualiza el código y las dependencias |
 | `netspion uninstall` | Quita Netspion y conserva resultados y herramientas |
 
 En Windows, `install.ps1 -Uninstall` quita también los accesos directos.
+
+## BloodHound
+
+Ábrelo con el acceso directo **BloodHound (Netspion)** o con `netspion bloodhound`. La
+primera vez tarda unos minutos y pide la contraseña de tu usuario de Kali, porque arranca
+servicios. Entra en `http://127.0.0.1:8080` con `admin` / `admin` y elige una contraseña
+nueva. Solo responde en tu equipo.
+
+El recolector de la consola, `bloodhound` en `ad_hacking`, genera un ZIP en el formato de
+esta versión. En BloodHound, cárgalo desde la sección de subida de archivos. Desde Windows
+lo encuentras en `\\wsl.localhost\kali-linux`, dentro de la carpeta de resultados.
+
+- Deja abierta la ventana mientras lo uses. Si la cerraste en Linux, usa
+  `netspion bloodhound stop`.
+- Usa el puerto 8080, el mismo que Burp Suite: cierra uno o cambia el puerto de Burp.
+- Desinstalar Netspion no borra BloodHound ni sus datos.
 
 ## Módulo de Active Directory para PowerShell
 
@@ -85,6 +107,6 @@ El instalador no copia clientes ni proyectos de otro equipo. Para llevarlos, cop
 
 ## Mantenimiento
 
-`.github/workflows/installer.yml` hace la instalación completa en un Kali vacío y la
-mínima en Windows cada vez que cambia el instalador. Al añadir una herramienta al panel,
+`.github/workflows/installer.yml` hace la instalación completa en un Kali vacío y en Windows
+con WSL, y abre BloodHound allí, cada vez que cambia el instalador. Al añadir una herramienta al panel,
 inclúyela en `PANEL_TOOLS` de `install.sh`; una prueba lo comprueba.

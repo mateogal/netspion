@@ -48,19 +48,19 @@ irm https://raw.githubusercontent.com/mateogal/netspion/master/install.ps1 -OutF
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-1. Si no tenías WSL, acepta el permiso de administrador, reinicia Windows y repite la
-   segunda línea.
+1. Si no tenías WSL, acepta el permiso de administrador y el reinicio. El instalador sigue
+   solo cuando vuelves a iniciar sesión.
 2. Cuando Kali lo pida, crea un usuario y una contraseña. Después escribe `exit` para que
    el instalador siga.
-3. Al terminar tendrás **Netspion** en el escritorio y en el menú Inicio.
+3. Al terminar tendrás **Netspion** y **BloodHound** en el escritorio y en el menú Inicio.
 
 ### Qué se instala
 
 | Kali | Windows | Contenido | Descarga aproximada |
 | --- | --- | --- | --- |
+| sin opciones | sin opciones | Todo: panel, herramientas y BloodHound | 2,3 GB, más los datos de Amass (1,9 GB en disco) |
+| `--panel` | `-Panel` | Sin las herramientas de la consola | 1,2 GB, más los datos de Amass |
 | `--minimal` | `-Minimal` | Solo el panel | Muy poca |
-| sin opciones | sin opciones | Panel y sus herramientas | 1,2 GB, más los datos de Amass (1,9 GB en disco) |
-| `--full` | `-Full` | Además, las herramientas de la consola | 0,9 GB más |
 
 Las demás opciones y dónde queda cada archivo están en la
 [guía de instalación](DOCS/install.md).
@@ -91,6 +91,7 @@ Con **Ctrl+K** buscas cualquier proyecto, herramienta, resultado o hallazgo.
 | --- | --- |
 | `netspion` | Abre el panel; Ctrl+C lo cierra |
 | `netspion cli` | Abre la consola |
+| `netspion bloodhound` | Abre BloodHound en el navegador; Ctrl+C lo cierra |
 | `netspion check` | Muestra qué hay instalado y qué falta |
 | `netspion update` | Actualiza Netspion |
 | `netspion uninstall` | Lo quita y conserva tus resultados |

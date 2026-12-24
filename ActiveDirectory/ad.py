@@ -258,7 +258,7 @@ class ADHacking(BaseShell):
     # ── BloodHound ────────────────────────────────────────────────────
 
     def do_bloodhound(self, arg):
-        "Run bloodhound-python collector"
+        "Run bloodhound-ce-python; load its zip in BloodHound CE"
         if check_vars([{"name": "domain", "value": self.domain}, {"name": "user", "value": self.user}]):
             credentials = self._auth_args("--hashes")
             if credentials is None:
@@ -269,7 +269,7 @@ class ADHacking(BaseShell):
             if self.dc_ip or self.addr:
                 extra.extend(["-ns", self.dc_ip or self.addr])
             self.run([
-                "bloodhound-python", "-d", self.domain,
+                "bloodhound-ce-python", "-d", self.domain,
                 "-u", self.user,
                 *extra, "--zip",
             ], self.resultsPath, cwd=self.results_dir)

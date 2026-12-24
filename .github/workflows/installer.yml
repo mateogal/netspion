@@ -11,6 +11,13 @@ permissions:
 
 jobs:
   kali:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {profile: complete, options: ''}
+          - {profile: panel, options: '--panel --no-bloodhound'}
+    name: kali (${{ matrix.profile }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container: kalilinux/kali-rolling
@@ -23,16 +30,14 @@ jobs:
           echo 'ana ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/ana
           install -m 755 install.sh /tmp/install.sh
       - name: Install
-        run: su - ana -c 'bash /tmp/install.sh --yes --no-start'
+        run: su - ana -c 'bash /tmp/install.sh --yes --no-start ${{ matrix.options }}'
       - name: Everything is in place and a second run changes nothing
         run: |
-          su - ana -c 'netspion check'
+          # A container has no systemd, the only thing that may be missing here.
+          su - ana -c 'netspion check' | tee /tmp/check || true
+          test "$(grep '!' /tmp/check | grep -vc systemd)" = 0
           su - ana -c 'bash /tmp/install.sh --yes --no-start' | tee /tmp/again
           grep -q 'No falta ninguno' /tmp/again
-      - name: Add the tools of the console
-        run: |
-          su - ana -c 'bash /tmp/install.sh --full --yes --no-start'
-          su - ana -c 'netspion check'
       - name: The installed command opens the panel
         run: |
           su - ana -c 'timeout 20 netspion --port 8791 > panel.log 2>&1 &'
@@ -50,9 +55,34 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Install WSL, Kali and the panel
+      - name: Install Kali and everything else
         shell: powershell
-        run: ./install.ps1 -Yes -Minimal -NoStart
+        run: ./install.ps1 -Yes -NoStart
+      - name: The BloodHound shortcut opens its web interface
+        shell: powershell
+        run: |
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'BloodHound (Netspion).lnk'
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+          $window = Start-Process $link.TargetPath -ArgumentList $link.Arguments -PassThru -NoNewWindow
+          $login = $null
+          foreach ($attempt in 1..60) {
+            Start-Sleep 5
+            try {
+              $body = '{"login_method":"secret","username":"admin","secret":"admin"}'
+              $login = Invoke-RestMethod -Method Post -ContentType 'application/json' -Body $body http://127.0.0.1:8080/api/v2/login
+              break
+            } catch { if ($window.HasExited) { break } }
+          }
+          if (-not $login.data.session_token) {
+            wsl -d kali-linux -- journalctl -u bloodhound -n 40 --no-pager
+            throw 'BloodHound did not accept the first login'
+          }
+          $page = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8080/ui/login
+          if ($page.Content -notmatch 'BloodHound') { throw 'The web interface did not answer' }
+          Write-Host 'BloodHound works from Windows; services listening inside Kali:'
+          wsl -d kali-linux -- ss -ltn
+          wsl -d kali-linux --cd ~ -- .local/bin/netspion bloodhound stop
+          Stop-Process -Id $window.Id -ErrorAction SilentlyContinue
       - name: The shortcut target answers
         shell: powershell
         run: |

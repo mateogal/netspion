@@ -3,7 +3,7 @@
 # Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 # Instalador de Netspion para Kali Linux (equipo, máquina virtual o WSL).
 #
-#   bash install.sh            panel y sus herramientas
+#   bash install.sh            todo: panel, herramientas y BloodHound
 #   bash install.sh --help     el resto de opciones
 #
 # Se puede repetir: solo instala lo que falta y nunca toca los resultados.
@@ -15,7 +15,7 @@ REPO=${NETSPION_REPO:-https://github.com/mateogal/netspion.git}
 DATA=${XDG_DATA_HOME:-$HOME/.local/share}/netspion
 CONF=${XDG_CONFIG_HOME:-$HOME/.config}/netspion/env
 BIN=$HOME/.local/bin/netspion
-DESKTOP=${XDG_DATA_HOME:-$HOME/.local/share}/applications/netspion.desktop
+MENU=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 VENV=$DATA/venv
 AMASS_DATA=/var/lib/libpostal
 
@@ -28,12 +28,12 @@ PANEL_TOOLS="nmap:nmap dig:bind9-dnsutils nslookup:bind9-dnsutils whois:whois th
   commix:commix gitleaks:gitleaks"
 CLI_TOOLS="sqlmap:sqlmap msfconsole:metasploit-framework searchsploit:exploitdb
   impacket-secretsdump:impacket-scripts responder:responder crackmapexec:crackmapexec netexec:netexec
-  bloodhound-python:bloodhound.py certipy-ad:certipy-ad enum4linux-ng:enum4linux-ng ldapdomaindump:python3-ldapdomaindump smbclient:smbclient
+  bloodhound-ce-python:bloodhound-ce-python certipy-ad:certipy-ad enum4linux-ng:enum4linux-ng ldapdomaindump:python3-ldapdomaindump smbclient:smbclient
   hashcat:hashcat john:john hydra:hydra crowbar:crowbar hashid:hashid hash-identifier:hash-identifier
   aircrack-ng:aircrack-ng hostapd:hostapd dnsmasq:dnsmasq lighttpd:lighttpd reaver:reaver nc:netcat-traditional
   wget:wget"
 
-MODE=install PROFILE='' YES=0 START=1 AMASS=1 WARNINGS=()
+MODE=install PROFILE='' YES=0 START=1 AMASS='' BLOODHOUND='' WARNINGS=()
 
 # ── Mensajes ────────────────────────────────────────────────────────────────
 
@@ -61,8 +61,12 @@ Instalador de Netspion para Kali Linux
 
   bash install.sh [opciones]
 
+  Sin opciones instala todo: panel, herramientas de la consola y BloodHound.
+
+  --panel           Sin las herramientas de la consola (Metasploit, contraseñas, AD, Wi-Fi)
   --minimal         Solo el panel, sin herramientas de pentesting
-  --full            Añade las herramientas que usa la CLI (Metasploit, contraseñas, AD, Wi-Fi)
+  --full            Vuelve a la instalación completa
+  --no-bloodhound   No instala BloodHound y su interfaz web
   --no-amass-data   No descarga los datos de Amass (ocupan 1,9 GB)
   --yes             Acepta todo sin preguntar
   --no-start        No abre el panel al terminar
@@ -78,6 +82,7 @@ have() { # en WSL el PATH incluye carpetas de Windows, que no cuentan
   local path
   path=$(PATH=$PATH:/usr/sbin:/sbin command -v "$1" 2>/dev/null) && [[ $path != /mnt/* ]]
 }
+has_systemd() { [ -d /run/systemd/system ]; }
 is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 python_ok() { have python3 && python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))'; }
@@ -98,6 +103,7 @@ find_missing() {
   local pair tools=$BASE_TOOLS
   [ "$PROFILE" = minimal ] || tools+=" $PANEL_TOOLS"
   [ "$PROFILE" != full ] || tools+=" $CLI_TOOLS"
+  ! wants_bloodhound || tools+=" bloodhound-setup:bloodhound"
   MISSING=()
   for pair in $tools; do
     have "${pair%%:*}" || [[ " ${MISSING[*]:-} " == *" ${pair#*:} "* ]] || MISSING+=("${pair#*:}")
@@ -106,6 +112,7 @@ find_missing() {
   [ "$PROFILE" = minimal ] || [ -d /usr/share/seclists ] || MISSING+=(seclists)
 }
 
+wants_bloodhound() { [ "$PROFILE" != minimal ] && [ "$BLOODHOUND" = 1 ]; }
 needs_amass_data() { [ "$PROFILE" != minimal ] && [ "$AMASS" = 1 ] && [ ! -s $AMASS_DATA/parser_model_file_version ]; }
 templates_dir() { local d; for d in "$HOME/nuclei-templates" "$HOME/.local/nuclei-templates"; do [ -d "$d" ] && { echo "$d"; return; }; done; return 1; }
 
@@ -127,6 +134,7 @@ check_only() {
   if [ ${#MISSING[@]} = 0 ]; then ok "Todo instalado (perfil $PROFILE)"; else warn "Faltan: ${MISSING[*]}"; fi
   needs_amass_data && warn "Faltan los datos de Amass"
   if [ "$PROFILE" != minimal ]; then templates_dir >/dev/null && ok "Plantillas de Nuclei" || warn "Faltan las plantillas de Nuclei"; fi
+  if wants_bloodhound; then if has_systemd; then ok "systemd, que necesita BloodHound"; else warn "Falta activar systemd para BloodHound"; fi; fi
   step "Netspion"
   if [ -f "$APP/dashboard/server.py" ]; then ok "Código en $APP"; else warn "El código no está descargado"; fi
   if modules_ok; then ok "Dependencias de Python"; else warn "Faltan dependencias de Python"; fi
@@ -210,6 +218,33 @@ install_data() {
   if have wpscan; then timeout 300 wpscan --update --no-banner >/dev/null 2>&1 </dev/null && ok "Base de datos de WPScan" || warn "No se actualizó WPScan. Prueba: wpscan --update"; fi
 }
 
+# BloodHound usa servicios del sistema. En WSL hay que pedir systemd en wsl.conf
+# y reiniciar la distribución, cosa que hace install.ps1 desde Windows.
+prepare_services() {
+  wants_bloodhound && ! has_systemd || return 0
+  if ! is_wsl; then warn "Este sistema no usa systemd: BloodHound no podrá arrancar"; return; fi
+  if ! grep -Eqs '^[[:space:]]*systemd[[:space:]]*=[[:space:]]*true' /etc/wsl.conf; then
+    local new; new=$(mktemp) || die "no se pudo crear un archivo temporal."
+    python3 - >"$new" <<'WSLCONF' || die "no se pudo leer /etc/wsl.conf."
+import re
+from pathlib import Path
+path = Path("/etc/wsl.conf")
+text = path.read_text() if path.exists() else ""
+text = re.sub(r"(?mi)^[ \t]*systemd[ \t]*=.*\n?", "", text)
+if re.search(r"(?mi)^[ \t]*\[boot\]", text):
+    text = re.sub(r"(?mi)^([ \t]*\[boot\].*)$", r"\1\nsystemd=true", text, count=1)
+else:
+    text = text.rstrip() + "\n\n[boot]\nsystemd=true\n"
+print(text.strip())
+WSLCONF
+    [ ! -f /etc/wsl.conf ] || as_root cp -n /etc/wsl.conf /etc/wsl.conf.antes-de-netspion
+    as_root install -m 644 "$new" /etc/wsl.conf || die "no se pudo escribir /etc/wsl.conf."
+    rm -f "$new"
+  fi
+  ok "systemd activado; funciona al reiniciar esta distribución"
+  [ -n "${NETSPION_FROM_WINDOWS:-}" ] || warn "Para usar BloodHound, ejecuta en Windows: wsl --terminate ${WSL_DISTRO_NAME:-kali-linux}"
+}
+
 results_dir() { (set -a; [ ! -f "$CONF" ] || . "$CONF"; printf '%s' "${NETSPION_RESULTS_DIR:-$HOME/netspion}"); }
 
 write_file() { # ruta, permisos; el contenido llega por la entrada
@@ -224,14 +259,19 @@ configure() {
   local results; results=$(results_dir)
   mkdir -p "$results" && chmod 700 "$results" || die "no se puede usar la carpeta de resultados $results."
   ok "Resultados en $results"
-  mkdir -p "$DATA" && printf '%s\n' "$PROFILE" >"$DATA/profile"
+  mkdir -p "$DATA" && printf '%s bloodhound=%s amass=%s\n' "$PROFILE" "$BLOODHOUND" "$AMASS" >"$DATA/profile"
   launcher | write_file "$BIN" 755 || exit 1
-  printf '[Desktop Entry]\nType=Application\nName=Netspion\nComment=Panel de pentesting\nExec=env NETSPION_PAUSE=1 "%s"\nIcon=utilities-terminal\nTerminal=true\nCategories=Security;\n' "$BIN" | write_file "$DESKTOP" 644 || exit 1
+  desktop_entry Netspion 'Panel de pentesting' panel | write_file "$MENU/netspion.desktop" 644 || exit 1
+  if wants_bloodhound; then desktop_entry BloodHound 'Interfaz de BloodHound CE' bloodhound | write_file "$MENU/netspion-bloodhound.desktop" 644 || exit 1; fi
   ok "Comando netspion y entrada en el menú de aplicaciones"
   case :$PATH: in *":$HOME/.local/bin:"*) return ;; esac
   local rc=$HOME/.bashrc; [[ ${SHELL:-} != */zsh ]] || rc=$HOME/.zshrc
   grep -qs '# netspion' "$rc" || printf '\nexport PATH="$HOME/.local/bin:$PATH"  # netspion\n' >>"$rc"
   NEW_TERMINAL=1
+}
+
+desktop_entry() {
+  printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=env NETSPION_PAUSE=1 "%s" %s\nIcon=utilities-terminal\nTerminal=true\nCategories=Security;\n' "$1" "$2" "$BIN" "$3"
 }
 
 launcher() {
@@ -247,6 +287,47 @@ case $command in
   -*) set -- "$command" "$@"; command=panel ;;
 esac
 cd "$APP" || exit 1
+
+as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+leave() { # mensaje; con acceso directo la ventana se cerraría sin poder leerlo
+  printf '\n%s\n' "$1" >&2
+  [ -z "${NETSPION_PAUSE:-}" ] || read -r -p "Pulsa Intro para cerrar. " _
+  exit 1
+}
+open_url() {
+  if [ -n "${WSL_DISTRO_NAME:-}" ]; then /mnt/c/Windows/System32/rundll32.exe url.dll,FileProtocolHandler "$1"
+  elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then xdg-open "$1"; fi >/dev/null 2>&1 &
+}
+stop_bloodhound() {
+  printf '\nCierro BloodHound y su base de datos.\n'
+  as_root systemctl stop bloodhound
+  as_root neo4j stop >/dev/null
+}
+bloodhound() {
+  local url=http://127.0.0.1:8080 tries=0
+  command -v bloodhound-setup >/dev/null || leave "BloodHound no está instalado. Instálalo con: bash $APP/install.sh"
+  [ -d /run/systemd/system ] || leave "BloodHound necesita systemd. En WSL, ejecuta en Windows: wsl --terminate ${WSL_DISTRO_NAME:-kali-linux}"
+  if [ "${1:-}" = stop ]; then stop_bloodhound; return; fi
+  if ! systemctl is-active -q bloodhound && (: </dev/tcp/127.0.0.1/8080) 2>/dev/null; then
+    leave "El puerto 8080 está ocupado por otro programa, quizá Burp Suite. Ciérralo y repite."
+  fi
+  echo "Preparo BloodHound; la primera vez tarda unos minutos y puede pedir tu contraseña."
+  as_root bloodhound-setup || leave "No se pudo preparar BloodHound. Mira el error de arriba."
+  as_root systemctl start bloodhound || leave "No arrancó. Mira: sudo journalctl -u bloodhound"
+  until curl -fs -o /dev/null "$url/ui/login"; do
+    tries=$((tries + 1))
+    [ $tries -lt 180 ] && ! systemctl is-failed -q bloodhound || leave "No responde. Mira: sudo journalctl -u bloodhound"
+    sleep 1
+  done
+  printf '\nBloodHound: %s\nLa primera vez entra con admin / admin; te pedirá una contraseña nueva.\n' "$url"
+  printf 'Deja esta ventana abierta. Pulsa Ctrl+C para cerrarlo.\n'
+  open_url "$url"
+  # En WSL la distribución se apaga si no queda ningún programa abierto.
+  trap 'trap - INT TERM; stop_bloodhound; exit 0' INT TERM
+  while systemctl is-active -q bloodhound; do sleep 2 & wait $!; done
+  leave "BloodHound se detuvo."
+}
+
 case $command in
   panel)
     "$VENV/bin/python" -m dashboard --open "$@"
@@ -254,10 +335,12 @@ case $command in
     if [ $status -ne 0 ] && [ -n "${NETSPION_PAUSE:-}" ]; then read -r -p "Pulsa Intro para cerrar. " _; fi
     exit $status ;;
   cli) exec "$VENV/bin/python" main.py "$@" ;;
+  bloodhound) bloodhound "$@" ;;
   check|update|uninstall) exec bash "$APP/install.sh" "--$command" "$@" ;;
   *) cat <<'HELP'
 netspion              Abre el panel en el navegador (--port N para otro puerto)
 netspion cli          Abre la consola
+netspion bloodhound   Abre BloodHound en el navegador («stop» lo cierra)
 netspion check        Muestra qué hay instalado y qué falta
 netspion update       Actualiza Netspion
 netspion uninstall    Quita Netspion y conserva los resultados
@@ -289,6 +372,7 @@ finish() {
   step "Instalación terminada"
   if [ ${#WARNINGS[@]} -gt 0 ]; then printf '  Quedó pendiente:\n'; printf '    - %s\n' "${WARNINGS[@]}"; fi
   printf '  Abrir el panel:  %snetspion%s\n  Más opciones:    netspion help\n' "$BOLD" "$OFF"
+  ! wants_bloodhound || printf '  Abrir BloodHound: netspion bloodhound\n'
   [ -z "${NEW_TERMINAL:-}" ] || info "En esta terminal usa $BIN; en las nuevas basta con netspion."
   [ "$START" = 1 ] || return 0
   confirm "¿Abrir el panel ahora?" || return 0
@@ -301,7 +385,7 @@ uninstall() {
   info "Se conservan los resultados ($(results_dir)), la configuración y las herramientas de Kali."
   if [ -d "$DATA/app/.git" ] && [ -n "$(git -C "$DATA/app" status --porcelain 2>/dev/null)" ]; then warn "$DATA/app tiene cambios tuyos que se perderían"; fi
   confirm "¿Continuar?" || die "cancelado."
-  cd / && rm -rf -- "$DATA/app" "$VENV" "$DATA/profile" "$BIN" "$DESKTOP"
+  cd / && rm -rf -- "$DATA/app" "$VENV" "$DATA/profile" "$BIN" "$MENU/netspion.desktop" "$MENU/netspion-bloodhound.desktop"
   rmdir "$DATA" 2>/dev/null
   ok "Netspion desinstalado"
 }
@@ -311,7 +395,9 @@ main() {
   while [ $# -gt 0 ]; do
     case $1 in
       --minimal) PROFILE=minimal ;;
-      --full) PROFILE=full ;;
+      --panel) PROFILE=panel ;;
+      --full) PROFILE=full BLOODHOUND=${BLOODHOUND:-1} AMASS=${AMASS:-1} ;;
+      --no-bloodhound) BLOODHOUND=0 ;;
       --no-amass-data) AMASS=0 ;;
       --yes|-y) YES=1 ;;
       --no-start) START=0 ;;
@@ -322,7 +408,11 @@ main() {
     shift
   done
   saved=$(cat "$DATA/profile" 2>/dev/null) || saved=''
-  case $saved in minimal|panel|full) ;; *) saved=panel ;; esac
+  # Lo que se eligió la última vez vale mientras no se pida otra cosa.
+  if [ -z "$BLOODHOUND" ]; then [[ $saved == *bloodhound=0* ]] && BLOODHOUND=0 || BLOODHOUND=1; fi
+  if [ -z "$AMASS" ]; then [[ $saved == *amass=0* ]] && AMASS=0 || AMASS=1; fi
+  saved=${saved%% *}
+  case $saved in minimal|panel|full) ;; *) saved=full ;; esac
   PROFILE=${PROFILE:-$saved}
   locate_app
   case $MODE in
@@ -340,6 +430,7 @@ main() {
   install_code
   install_python
   install_data
+  prepare_services
   configure
   prove
   finish

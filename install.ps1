@@ -10,18 +10,45 @@
 
 [CmdletBinding()]
 param(
+    [switch]$Panel,        # sin las herramientas de la consola
     [switch]$Minimal,      # solo el panel, sin herramientas
-    [switch]$Full,         # tambien las herramientas de la CLI
+    [switch]$Full,         # volver a la instalacion completa, la predeterminada
+    [switch]$NoBloodHound, # sin BloodHound y su interfaz web
     [switch]$NoAmassData,  # no descargar los datos de Amass (1,9 GB)
     [switch]$Yes,          # aceptar todo sin preguntar
     [switch]$NoStart,      # no abrir el panel al terminar
     [switch]$Check,        # mostrar el estado sin cambiar nada
     [switch]$Uninstall,    # quitar Netspion y conservar los resultados
+    [ValidatePattern('^[A-Za-z0-9._-]+$')]
     [string]$Distro = 'kali-linux'
 )
+$given = $PSBoundParameters
+
+# Guarda el instalador y lo programa una sola vez para el proximo inicio de sesion.
+function Register-Continuation {
+    param([string]$Folder, [string]$Key, [string]$Source, [Collections.IDictionary]$Options)
+    New-Item -ItemType Directory -Force -Path $Folder | Out-Null
+    foreach ($name in 'install.ps1', 'install.sh') {
+        $target = Join-Path $Folder $name
+        $local = if ($PSScriptRoot) { Join-Path $PSScriptRoot $name }
+        if ($local -eq $target) { continue }
+        if ($local -and (Test-Path -LiteralPath $local)) { Copy-Item -LiteralPath $local -Destination $target -Force }
+        else { Invoke-WebRequest -UseBasicParsing -Uri "$Source/$name" -OutFile $target }
+    }
+    $line = "powershell -NoProfile -ExecutionPolicy Bypass -NoExit -File `"$(Join-Path $Folder 'install.ps1')`""
+    foreach ($option in $Options.GetEnumerator()) {
+        if ($option.Value -is [string]) { $line += " -$($option.Key) $($option.Value)" }
+        elseif ($option.Value) { $line += " -$($option.Key)" }
+    }
+    if (-not (Test-Path $Key)) { New-Item -Force -Path $Key | Out-Null }
+    # Windows borra esta entrada al ejecutarla.
+    New-ItemProperty -Path $Key -Name 'Netspion' -Value $line -Force | Out-Null
+}
 
 function Install-Netspion {
-    $source = 'https://raw.githubusercontent.com/mateogal/netspion/master/install.sh'
+    $source = 'https://raw.githubusercontent.com/mateogal/netspion/master'
+    $folder = Join-Path $env:LOCALAPPDATA 'NetspionSetup'
+    $runOnce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
     $env:WSL_UTF8 = '1'  # sin esto wsl.exe responde en UTF-16
 
     function Write-Step([string]$Text) { Write-Host "`n$Text" -ForegroundColor Cyan }
@@ -33,8 +60,13 @@ function Install-Netspion {
         $names = & wsl.exe --list --quiet 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() }
         $names -contains $Distro
     }
-    function Get-Shortcuts {
-        foreach ($folder in 'Desktop', 'Programs') { Join-Path ([Environment]::GetFolderPath($folder)) 'Netspion.lnk' }
+    function Test-Systemd { & wsl.exe --distribution $Distro --exec test -d /run/systemd/system; $LASTEXITCODE -eq 0 }
+    function Confirm-Step([string]$Question) {
+        if ($Yes) { return $true }
+        (Read-Host "`n  $Question [S/n]") -match '^\s*(s|si|y|yes)?\s*$'
+    }
+    function Get-Shortcuts([string]$Name) {
+        foreach ($place in 'Desktop', 'Programs') { Join-Path ([Environment]::GetFolderPath($place)) "$Name.lnk" }
     }
 
     Write-Step 'Windows'
@@ -46,18 +78,37 @@ function Install-Netspion {
     Write-Step 'WSL y Kali Linux'
     if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue) -or -not (Test-Wsl)) {
         if ($Check -or $Uninstall) { Write-Host '  WSL no esta instalado.'; return }
+        $computer = Get-CimInstance Win32_ComputerSystem
+        $enabled = (Get-CimInstance Win32_Processor | Select-Object -First 1).VirtualizationFirmwareEnabled
+        if (-not $computer.HypervisorPresent -and -not $enabled) {
+            throw 'La virtualizacion esta desactivada. Activala en la BIOS o UEFI (Intel VT-x, AMD-V o SVM) y repite.'
+        }
         Write-Host '  WSL no esta instalado. Windows pedira permiso de administrador.'
         $setup = Start-Process wsl.exe -ArgumentList '--install', '--no-distribution' -Verb RunAs -Wait -PassThru
-        if ($setup.ExitCode -ne 0) { throw 'No se pudo instalar WSL. Comprueba que la virtualizacion este activada en la BIOS.' }
+        if ($setup.ExitCode -ne 0) { throw 'No se pudo instalar WSL. Instala las actualizaciones de Windows pendientes y repite.' }
         if (-not (Test-Wsl)) {
-            Write-Host "`nWSL quedo instalado. Reinicia Windows y vuelve a ejecutar este instalador." -ForegroundColor Yellow
+            Register-Continuation -Folder $folder -Key $runOnce -Source $source -Options $given
+            Write-Host "`n  WSL quedo instalado. Falta reiniciar Windows; el instalador seguira solo al iniciar sesion." -ForegroundColor Yellow
+            # Nunca se reinicia sin preguntar, tampoco con -Yes: podria haber trabajo sin guardar.
+            if (-not $Yes -and (Confirm-Step 'Guarda tu trabajo. Reiniciar ahora?')) { Restart-Computer }
             return
         }
+    }
+    if (-not $Check -and -not $Uninstall) {
+        # Las versiones antiguas que venian con Windows no saben usar systemd.
+        $ErrorActionPreference = 'Continue'
+        & wsl.exe --version *> $null
+        if ($LASTEXITCODE -ne 0) { Write-Host '  Actualizo WSL.'; & wsl.exe --update }
+        $ErrorActionPreference = 'Stop'
     }
     Write-Good 'WSL'
     if (-not (Test-Distro)) {
         if ($Check -or $Uninstall) { Write-Host "  $Distro no esta instalado en WSL."; return }
+        $free = [math]::Floor((Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free / 1GB)
+        $needed = if ($Minimal) { 3 } else { 18 }
+        if ($free -lt $needed) { throw "Hacen falta unos $needed GB libres en $env:SystemDrive y hay $free. Libera espacio, o usa -Minimal." }
         Write-Host "  Descargo $Distro con WSL."
+        & wsl.exe --set-default-version 2 | Out-Null
         & wsl.exe --install --distribution $Distro --no-launch
         if ($LASTEXITCODE -ne 0 -or -not (Test-Distro)) { throw "No se pudo instalar $Distro. Reinicia Windows y repite." }
         if (-not $Yes) {
@@ -68,11 +119,19 @@ function Install-Netspion {
     }
     & wsl.exe --distribution $Distro --exec true
     if ($LASTEXITCODE -ne 0) { throw "$Distro no arranca. Prueba: wsl --update" }
+    if (-not $Check -and -not $Uninstall -and (& wsl.exe --distribution $Distro --exec uname -r) -notmatch 'WSL2') {
+        if (Confirm-Step "$Distro usa WSL 1, que no permite todas las pruebas. Convertirla a WSL 2? Tarda unos minutos.") {
+            & wsl.exe --set-version $Distro 2
+            if ($LASTEXITCODE -ne 0) { throw "No se pudo convertir $Distro a WSL 2." }
+        }
+    }
     Write-Good $Distro
 
     $options = @()
     if ($Minimal) { $options += '--minimal' }
+    if ($Panel) { $options += '--panel' }
     if ($Full) { $options += '--full' }
+    if ($NoBloodHound) { $options += '--no-bloodhound' }
     if ($NoAmassData) { $options += '--no-amass-data' }
     if ($Yes) { $options += '--yes' }
     if ($Check) { $options += '--check' } elseif ($Uninstall) { $options += '--uninstall' } else { $options += '--no-start' }
@@ -83,13 +142,13 @@ function Install-Netspion {
     if (-not $script -or -not (Test-Path -LiteralPath $script)) {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $temporary = Join-Path ([IO.Path]::GetTempPath()) "netspion-$([guid]::NewGuid().ToString('N')).sh"
-        Invoke-WebRequest -UseBasicParsing -Uri $source -OutFile $temporary
+        Invoke-WebRequest -UseBasicParsing -Uri "$source/install.sh" -OutFile $temporary
         $script = $temporary
     }
     try {
         $inside = & wsl.exe --distribution $Distro --exec wslpath -a ($script -replace '\\', '/')
         if ($LASTEXITCODE -ne 0 -or -not $inside) { throw "Kali no puede leer $script. Revisa que el disco de Windows este montado en /mnt." }
-        & wsl.exe --distribution $Distro --cd '~' --exec bash $inside @options
+        & wsl.exe --distribution $Distro --cd '~' --exec env NETSPION_FROM_WINDOWS=1 bash $inside @options
         $result = $LASTEXITCODE
     } finally {
         if ($temporary) { Remove-Item -LiteralPath $temporary -ErrorAction SilentlyContinue }
@@ -98,22 +157,40 @@ function Install-Netspion {
     if ($result -ne 0) { throw 'La instalacion dentro de Kali no termino. Corrige el error de arriba y repite.' }
 
     if ($Uninstall) {
-        Get-Shortcuts | Where-Object { Test-Path -LiteralPath $_ } | Remove-Item
+        (Get-Shortcuts Netspion), (Get-Shortcuts 'BloodHound (Netspion)') | ForEach-Object { $_ } |
+            Where-Object { Test-Path -LiteralPath $_ } | Remove-Item
         Write-Good 'Accesos directos quitados. WSL y Kali siguen instalados.'
         return
     }
 
+    & wsl.exe --distribution $Distro --exec sh -c 'command -v bloodhound-setup >/dev/null'
+    $programs = @{ Netspion = 'panel' }
+    if ($LASTEXITCODE -eq 0) {
+        $programs['BloodHound (Netspion)'] = 'bloodhound'
+        if (-not (Test-Systemd)) {
+            Write-Step 'BloodHound'
+            if (Confirm-Step "Hay que reiniciar $Distro para activar sus servicios. Se cerraran sus ventanas abiertas. Continuar?") {
+                & wsl.exe --terminate $Distro | Out-Null
+                if (-not (Test-Systemd)) { throw "$Distro no activo systemd. Ejecuta: wsl --update, y repite." }
+                Write-Good 'Servicios activados'
+            } else { Write-Host "  Pendiente. Cuando puedas: wsl --terminate $Distro" -ForegroundColor Yellow }
+        }
+    }
+
     Write-Step 'Accesos directos'
     $shell = New-Object -ComObject WScript.Shell
-    foreach ($path in Get-Shortcuts) {
-        $link = $shell.CreateShortcut($path)
-        $link.TargetPath = Join-Path $env:SystemRoot 'System32\wsl.exe'
-        $link.Arguments = "--distribution $Distro --cd ~ --exec env NETSPION_PAUSE=1 .local/bin/netspion"
-        $link.Description = 'Panel de pentesting Netspion'
-        $link.Save()
+    foreach ($name in $programs.Keys) {
+        foreach ($path in Get-Shortcuts $name) {
+            $link = $shell.CreateShortcut($path)
+            $link.TargetPath = Join-Path $env:SystemRoot 'System32\wsl.exe'
+            $link.Arguments = "--distribution $Distro --cd ~ --exec env NETSPION_PAUSE=1 .local/bin/netspion $($programs[$name])"
+            $link.Description = "$name, dentro de $Distro"
+            $link.Save()
+        }
+        Write-Good "$name en el escritorio y en el menu Inicio"
     }
-    Write-Good 'Netspion en el escritorio y en el menu Inicio'
-    if (-not $NoStart) { Start-Process -FilePath (Get-Shortcuts | Select-Object -First 1) }
+    if ($PSScriptRoot -eq $folder) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
+    if (-not $NoStart) { Start-Process -FilePath (Get-Shortcuts Netspion | Select-Object -First 1) }
     Write-Host "`nListo. Abre Netspion desde su acceso directo.`n" -ForegroundColor Green
 }
 

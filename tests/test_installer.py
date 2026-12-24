@@ -82,6 +82,11 @@ class InstallerFilesTests(unittest.TestCase):
                 self.assertEqual(self.bash('"$@"', command, *arguments).stdout.strip(), f"{ROOT}|{results}|{expected}")
         self.assertIn("|/elsewhere|", self.bash('"$@"', command, NETSPION_RESULTS_DIR="/elsewhere").stdout)
         self.assertEqual(self.bash('"$@"', command, "help").returncode, 0)
+        # Without the package it explains what to do instead of touching any service.
+        if shutil.which("bloodhound-setup") is None:
+            missing = self.bash('"$@"', command, "bloodhound")
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn("no está instalado", missing.stderr)
 
     def test_repeating_keeps_the_configuration_and_uninstalling_keeps_the_results(self):
         self.configured()
@@ -96,9 +101,65 @@ class InstallerFilesTests(unittest.TestCase):
         self.assertTrue(kept.exists() and settings.exists())
         self.assertFalse((self.home / ".local/bin/netspion").exists() or (self.home / ".local/share/netspion").exists())
 
+    def test_the_choices_of_the_last_time_are_kept(self):
+        functions = SCRIPT.removesuffix('main "$@"\n')
+        show = functions + '\ncheck_only() { echo "$PROFILE $BLOODHOUND $AMASS"; }\nmain --check "$@"'
+        chosen = self.home / ".local/share/netspion/profile"
+        chosen.parent.mkdir(parents=True)
+        for saved, options, expected in (
+                (None, [], "full 1 1"), ("panel", [], "panel 1 1"), ("full bloodhound=0 amass=0", [], "full 0 0"),
+                ("full bloodhound=0 amass=0", ["--full"], "full 1 1"), (None, ["--no-bloodhound", "--full"], "full 0 1"),
+                ("minimal bloodhound=1 amass=1", ["--panel"], "panel 1 1")):
+            with self.subTest(saved=saved, options=options):
+                chosen.unlink(missing_ok=True)
+                if saved:
+                    chosen.write_text(saved + "\n", encoding="utf-8")
+                self.assertEqual(self.bash(show, *options).stdout.strip(), expected)
+
     def test_checking_changes_nothing(self):
         self.assertNotEqual(self.bash(SCRIPT, "--check").returncode, 0)
         self.assertEqual(list(self.home.iterdir()), [])
+
+
+class WslSettingsTests(unittest.TestCase):
+    def test_systemd_is_enabled_without_losing_other_settings(self):
+        code = re.search(r"<<'WSLCONF'[^\n]*\n(.*?)\nWSLCONF\n", SCRIPT, re.DOTALL)[1]
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Path(folder) / "wsl.conf"
+            for before, expected in (
+                    (None, "[boot]\nsystemd=true"),
+                    ("[user]\ndefault=ana\n", "[user]\ndefault=ana\n\n[boot]\nsystemd=true"),
+                    ("[boot]\nsystemd = false\ncommand=x\n[user]\ndefault=ana\n",
+                     "[boot]\nsystemd=true\ncommand=x\n[user]\ndefault=ana")):
+                with self.subTest(before=before):
+                    settings.unlink(missing_ok=True)
+                    if before:
+                        settings.write_text(before, encoding="utf-8")
+                    result = subprocess.run([sys.executable, "-c", code.replace('"/etc/wsl.conf"', repr(str(settings)))],
+                                            capture_output=True, text=True, timeout=30, check=True)
+                    self.assertEqual(result.stdout.strip(), expected)
+
+
+@unittest.skipUnless(shutil.which("powershell") and os.name == "nt", "needs Windows PowerShell")
+class ContinuationTests(unittest.TestCase):
+    def test_the_installer_continues_once_after_a_restart_with_the_same_options(self):
+        key = f"HKCU:\\Software\\NetspionTest{os.getpid()}"
+        with tempfile.TemporaryDirectory(prefix="net spion ") as folder:
+            code = (f"$ErrorActionPreference = 'Stop'; $tree = [Management.Automation.Language.Parser]::ParseFile('{ROOT / 'install.ps1'}', [ref]$null, [ref]$null);"
+                    "$found = $tree.Find({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Register-Continuation' }, $true);"
+                    # The copies come from this checkout instead of the network.
+                    f"function Invoke-WebRequest {{ param([switch]$UseBasicParsing, $Uri, $OutFile) Copy-Item (Join-Path '{ROOT}' (Split-Path $Uri -Leaf)) $OutFile }};"
+                    ". ([scriptblock]::Create($found.Extent.Text));"
+                    f"try {{ Register-Continuation -Folder '{folder}' -Key '{key}' -Source 'https://example.invalid' -Options @{{ Panel = [switch]$true; Yes = [switch]$false; Distro = 'kali-linux' }};"
+                    f"(Get-ItemProperty '{key}').Netspion }} finally {{ Remove-Item '{key}' -ErrorAction SilentlyContinue }}")
+            result = subprocess.run(["powershell", "-NoProfile", "-Command", code], capture_output=True, text=True, timeout=60)
+            line = result.stdout.replace("\r", "").replace("\n", "")
+            self.assertIn(f'-File "{Path(folder) / "install.ps1"}"', line, result.stderr)
+            self.assertIn(" -Panel", line)
+            self.assertIn(" -Distro kali-linux", line)
+            self.assertNotIn("-Yes", line)
+            self.assertLess(len(line), 260)  # the longest value RunOnce accepts
+            self.assertEqual({path.name for path in Path(folder).iterdir()}, {"install.ps1", "install.sh"})
 
 
 class OpenBrowserTests(unittest.TestCase):

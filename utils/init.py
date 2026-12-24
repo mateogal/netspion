@@ -68,7 +68,7 @@ KALI_TOOLS = (
     "impacket-smbserver",
     "responder",
     "crackmapexec",
-    "bloodhound-python",
+    "bloodhound-ce-python",
     "certipy-ad",
     "enum4linux-ng",
     "ldapdomaindump",
