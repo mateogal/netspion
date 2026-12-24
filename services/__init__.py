@@ -1,0 +1,28 @@
+"""Netspion service layer: UI-agnostic tool planners shared by the CLI and web.
+
+Importing this package registers every available module in ``REGISTRY`` so a
+front end can enumerate modules, actions and their parameters.
+"""
+
+from __future__ import annotations
+
+from services.base import (
+    ParamSpec,
+    PlannedCommand,
+    ServiceModule,
+    ToolAction,
+    ToolInputError,
+    REGISTRY,
+    register_module,
+)
+from services import active_info as _active_info  # noqa: F401  registers the module
+
+__all__ = [
+    "ParamSpec",
+    "PlannedCommand",
+    "ServiceModule",
+    "ToolAction",
+    "ToolInputError",
+    "REGISTRY",
+    "register_module",
+]
