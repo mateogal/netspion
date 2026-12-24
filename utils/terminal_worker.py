@@ -77,14 +77,15 @@ def known_output_secrets(argv: list[str]) -> tuple[bytes, ...]:
         collect(parsed)
 
     hide_next = False
+    flags = rt.sensitive_flags(argv)
     for part in argv:
         if hide_next:
             add_header_or_data(part)
             hide_next = False
         lowered = part.lower()
-        if lowered in rt._SENSITIVE_FLAGS:
+        if lowered in flags:
             hide_next = True
-        elif any(lowered.startswith(flag + "=") for flag in rt._SENSITIVE_FLAGS):
+        elif any(lowered.startswith(flag + "=") for flag in flags):
             add_header_or_data(part.split("=", 1)[1])
         for match in rt._NTLM_RE.finditer(part):
             add(match.group())
@@ -439,6 +440,7 @@ def run_worker(socket_path: str) -> int:
             record = rt._register_process(
                 process, argv, mode, task_id, stdout_path, stderr_path,
                 stdout_handle, stderr_handle, watch=False, supervised=True,
+                project=payload.get("project"),
             )
             send_message(connection, {"ok": True, "record": record.public_dict()})
             if receive_message(connection) != {"commit": True}:

@@ -19,6 +19,10 @@ reimplementan escáneres ni se ejecutan herramientas ofensivas durante los tests
 | utils/download.py | Descarga temporal y verificación SHA-256 |
 | utils/utils_shell.py | Comandos comunes de tareas y modo |
 | utils/init.py | Diagnóstico no destructivo, sin instalaciones al importar |
+| utils/projects.py | Proyectos de cliente: alcance, tareas, evidencias y hallazgos |
+| utils/evidence.py | Lectura acotada y segura de logs para informes y panel |
+| dashboard/ | Panel web local, solo biblioteca estándar; ver [panel](dashboard.md) |
+| Reporting/client_report.py | Informe HTML del proyecto, preparado para PDF |
 | Reporting/reporting.py | Reportes y CSV desde el registro canónico |
 | Wifi/portal.py | Sesiones aisladas y configuración del portal de laboratorio |
 
@@ -31,7 +35,7 @@ dependencias del núcleo se mantienen separadas de las de la CLI.
 ## Capa de servicio (services/)
 
 `services/` desacopla la lógica de validación y construcción de `argv` de la
-shell `cmd2`, para que tanto la CLI como el futuro dashboard web local reutilicen
+shell `cmd2`, para que tanto la CLI como el panel web local reutilicen
 el mismo núcleo. Un *planificador* recibe parámetros explícitos (un dict, no los
 atributos de un shell) y devuelve una o más `PlannedCommand` (argv validado,
 directorio de logs opcional y cwd opcional). No importa `cmd2` ni ejecuta nada:
@@ -41,6 +45,13 @@ ejecutar sigue siendo responsabilidad exclusiva de `utils/run_task.py`.
 global (una UI puede enumerar módulos, acciones y sus parámetros) y validadores
 que rechazan valores vacíos o con caracteres de control antes de llegar a `argv`.
 Los errores de entrada se señalan con `ToolInputError` y un mensaje accionable.
+
+Cada `ToolAction` declara en `needs`, `accepts` y `tools` los parámetros que lee y los
+programas que inicia; el panel dibuja sus formularios con eso y un test lo comprueba.
+
+Un lanzamiento puede llevar un `LaunchContext` (proyecto y archivo de alcance). El panel
+lo pasa en cada llamada; la CLI lo fija con `project use`. El proyecto queda en la
+metadata de la tarea y sustituye al alcance global.
 
 Los adaptadores portados declaran `service_module` y lanzan con
 `BaseShell.run_action(accion, **extra)`, que toma los settables por nombre,

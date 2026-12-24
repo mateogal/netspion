@@ -111,14 +111,15 @@ MODULE = ServiceModule(
         ParamSpec("wordlist", "Wordlist path (dnsenum)", kind="path"),
     ),
 )
-MODULE.add(ToolAction("amass", "Amass subdomain enumeration (passive)", _amass))
-MODULE.add(ToolAction("amass_intel", "Amass open-source intel gathering", _amass_intel))
-MODULE.add(ToolAction("assetfinder", "AssetFinder subdomain enumeration", _assetfinder))
-MODULE.add(ToolAction("httpx", "httpx HTTP probing (domain or urls_file)", _httpx))
-MODULE.add(ToolAction("dns_enum", "dnsenum DNS enumeration", _dns_enum))
-MODULE.add(ToolAction("dns_recon", "dnsrecon DNS enumeration", _dns_recon))
+MODULE.add(ToolAction("amass", "Amass subdomain enumeration (passive)", _amass, ("domain",), (), ("amass",)))
+MODULE.add(ToolAction("amass_intel", "Amass open-source intel gathering", _amass_intel, ("domain",), (), ("amass",)))
+MODULE.add(ToolAction("assetfinder", "AssetFinder subdomain enumeration", _assetfinder, ("domain",), (), ("assetfinder",)))
+MODULE.add(ToolAction("httpx", "httpx HTTP probing (domain or urls_file)", _httpx, (), ("domain", "urls_file"), ("httpx",)))
+MODULE.add(ToolAction("dns_enum", "dnsenum DNS enumeration", _dns_enum, ("domain",), ("wordlist",), ("dnsenum",)))
+MODULE.add(ToolAction("dns_recon", "dnsrecon DNS enumeration", _dns_recon, ("domain",), (), ("dnsrecon",)))
 for _name, (_summary, _builder) in _SINGLES.items():
-    MODULE.add(ToolAction(_name, _summary, partial(_single, builder=_builder)))
-MODULE.add(ToolAction("full_recon", "Run amass, assetfinder, sublist3r, dnsenum and gau", _full_recon))
+    MODULE.add(ToolAction(_name, _summary, partial(_single, builder=_builder), ("domain",), (), (_name,)))
+MODULE.add(ToolAction("full_recon", "Run amass, assetfinder, sublist3r, dnsenum and gau", _full_recon,
+                      ("domain",), (), ("amass", "assetfinder", "sublist3r", "dnsenum", "gau")))
 
 register_module(MODULE)

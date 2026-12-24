@@ -57,12 +57,18 @@ Builder = Callable[[dict, Path], "list[PlannedCommand]"]
 
 @dataclass(frozen=True)
 class ToolAction:
-    """A single runnable operation (e.g. an Nmap SYN scan)."""
+    """A single runnable operation (e.g. an Nmap SYN scan).
+
+    ``needs`` and ``accepts`` name the module parameters this action reads, so a
+    UI can show only the relevant fields; ``tools`` are the programs it starts.
+    """
 
     name: str
     summary: str
     build: Builder
-    params: tuple[ParamSpec, ...] = ()
+    needs: tuple[str, ...] = ()
+    accepts: tuple[str, ...] = ()
+    tools: tuple[str, ...] = ()
 
     def plan(self, params: dict, results_dir: str | Path) -> list[PlannedCommand]:
         try:

@@ -60,7 +60,32 @@ _SENSITIVE_FLAGS = {
     "--headers",
     "-H",
 }
+# In these tools -p is a port or a payload name. Hiding it would also blank the
+# same text throughout the captured output.
+_PUBLIC_P_TOOLS = {"nmap", "nc", "ncat", "netcat", "msfvenom"}
+_PROJECT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
 _NTLM_RE = re.compile(r"(?i)(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])")
+
+
+@dataclass(frozen=True)
+class LaunchContext:
+    """Project that owns a launch, and the scope file that authorizes it."""
+
+    project: str
+    scope_file: Path
+
+
+_CONTEXT: LaunchContext | None = None
+
+
+def set_launch_context(context: LaunchContext | None) -> None:
+    """Select the project for later launches of this process (CLI)."""
+    global _CONTEXT
+    _CONTEXT = context
+
+
+def get_launch_context() -> LaunchContext | None:
+    return _CONTEXT
 
 
 @dataclass
@@ -77,6 +102,7 @@ class ProcessRecord:
     ended_at: str | None = None
     process_start_marker: str | None = None
     supervised: bool = False
+    project: str | None = None
     _process: subprocess.Popen | None = field(default=None, repr=False, compare=False)
     _stdout_handle: object | None = field(default=None, repr=False, compare=False)
     _stderr_handle: object | None = field(default=None, repr=False, compare=False)
@@ -95,6 +121,7 @@ class ProcessRecord:
             "ended_at": self.ended_at,
             "process_start_marker": self.process_start_marker,
             "supervised": self.supervised,
+            "project": self.project,
         }
 
 
@@ -154,20 +181,27 @@ def _validate_command(command: Sequence[object]) -> list[str]:
     return argv
 
 
+def sensitive_flags(command: Sequence[str]) -> set[str]:
+    """Lower-case options of this command whose value is a secret."""
+    tool = re.split(r"[\\/]", command[0])[-1].lower().removesuffix(".exe") if command else ""
+    return _SENSITIVE_FLAGS - {"-p"} if tool in _PUBLIC_P_TOOLS else _SENSITIVE_FLAGS
+
+
 def redact_command(command: Sequence[str]) -> list[str]:
     redacted: list[str] = []
     hide_next = False
+    flags = sensitive_flags(command)
     for part in command:
         if hide_next:
             redacted.append("<redacted>")
             hide_next = False
             continue
         lowered = part.lower()
-        if lowered in _SENSITIVE_FLAGS:
+        if lowered in flags:
             redacted.append(part)
             hide_next = True
             continue
-        if any(lowered.startswith(flag + "=") for flag in _SENSITIVE_FLAGS):
+        if any(lowered.startswith(flag + "=") for flag in flags):
             redacted.append(part.split("=", 1)[0] + "=<redacted>")
             continue
         # NTLM material is often embedded in DOMAIN/user%:HASH strings.
@@ -312,6 +346,7 @@ def _register_process(
     *,
     watch: bool = True,
     supervised: bool = False,
+    project: str | None = None,
 ) -> ProcessRecord:
     record = ProcessRecord(
         task_id=task_id,
@@ -323,6 +358,7 @@ def _register_process(
         stderr_path=str(stderr_path),
         process_start_marker=_linux_start_marker(process.pid),
         supervised=supervised,
+        project=project,
         _process=process,
         _stdout_handle=stdout_handle,
         _stderr_handle=stderr_handle,
@@ -352,12 +388,13 @@ def _working_directory(cwd: str | os.PathLike | None) -> str | None:
     return str(directory)
 
 
-def _start_background(command: Sequence[object], save_path=None, *, cwd=None) -> ProcessRecord:
+def _start_background(command: Sequence[object], save_path=None, *, cwd=None,
+                      context: LaunchContext | None = None) -> ProcessRecord:
     if os.name != "nt" and sys.platform.startswith("linux"):
-        return _start_worker(command, save_path, cwd=cwd, mode="background")
+        return _start_worker(command, save_path, cwd=cwd, mode="background", context=context)
     argv = _validate_command(command)
     working_directory = _working_directory(cwd)
-    enforce(argv, working_directory)
+    enforce(argv, working_directory, context.scope_file if context else None)
     task_id, stdout_path, stderr_path = _task_paths(argv, save_path)
     stdout_handle = private_open(stdout_path)
     try:
@@ -381,7 +418,8 @@ def _start_background(command: Sequence[object], save_path=None, *, cwd=None) ->
         raise
     try:
         return _register_process(
-            process, argv, "background", task_id, stdout_path, stderr_path, stdout_handle, stderr_handle
+            process, argv, "background", task_id, stdout_path, stderr_path, stdout_handle, stderr_handle,
+            project=context.project if context else None,
         )
     except BaseException:
         # Registration is part of starting a task. Never leave an unregistered
@@ -436,7 +474,8 @@ def _terminal_command(worker_argv: Sequence[str]) -> list[str]:
     return [terminal, "-e", *worker_argv]
 
 
-def _start_worker(command: Sequence[object], savePath=None, *, cwd=None, mode: str) -> ProcessRecord:
+def _start_worker(command: Sequence[object], savePath=None, *, cwd=None, mode: str,
+                  context: LaunchContext | None = None) -> ProcessRecord:
     """Start a Linux worker and register the actual tool PID in either mode.
 
     Emulator lifetime is presentation only. The private handshake carries argv
@@ -450,7 +489,7 @@ def _start_worker(command: Sequence[object], savePath=None, *, cwd=None, mode: s
 
     argv = _validate_command(command)
     working_directory = _working_directory(cwd)
-    enforce(argv, working_directory)
+    enforce(argv, working_directory, context.scope_file if context else None)
     task_id, stdout_path, stderr_path = _task_paths(argv, savePath)
     # Short unique path also works when NETSPION_RESULTS_DIR exceeds AF_UNIX's
     # path-length limit. TemporaryDirectory itself is private (0700).
@@ -484,7 +523,7 @@ def _start_worker(command: Sequence[object], savePath=None, *, cwd=None, mode: s
                         "argv": argv, "task_id": task_id, "stdout_path": str(stdout_path),
                         "stderr_path": str(stderr_path), "results_root": str(get_results_root().absolute()),
                         "cwd": working_directory or os.getcwd(), "env": dict(os.environ),
-                        "mode": mode,
+                        "mode": mode, "project": context.project if context else None,
                     })
                     response = receive_message(connection)
                     if not response.get("ok"):
@@ -494,6 +533,7 @@ def _start_worker(command: Sequence[object], savePath=None, *, cwd=None, mode: s
                     record = _valid_record(response["record"], PROCESS_DIR / f"{task_id}.json")
                     if (record.task_id != task_id or record.mode != mode or not record.supervised
                             or record.command != redact_command(argv)
+                            or record.project != (context.project if context else None)
                             or Path(record.stdout_path) != stdout_path or Path(record.stderr_path) != stderr_path):
                         raise ValueError("Terminal worker returned a different task")
                     record._process = TerminalTaskHandle(record.pid, record.process_start_marker, _metadata_path(record))
@@ -534,18 +574,21 @@ def _start_worker(command: Sequence[object], savePath=None, *, cwd=None, mode: s
                 raise
 
 
-def newTerminal(command: Sequence[object], savePath=None, *, cwd=None) -> ProcessRecord:
+def newTerminal(command: Sequence[object], savePath=None, *, cwd=None,
+                context: LaunchContext | None = None) -> ProcessRecord:
     """Run the actual command in a new interactive Kali/Linux terminal."""
     if not sys.platform.startswith("linux"):
         raise RuntimeError("Terminal mode requires Kali/Linux; use exec_mode background on this platform")
-    return _start_worker(command, savePath, cwd=cwd, mode="terminal")
+    return _start_worker(command, savePath, cwd=cwd, mode="terminal", context=context or _CONTEXT)
 
 
-def runBackground(command: Sequence[object], savePath=None, *, cwd=None) -> ProcessRecord:
-    """Compatibility entry point honoring the selected execution mode."""
+def runBackground(command: Sequence[object], savePath=None, *, cwd=None,
+                  context: LaunchContext | None = None) -> ProcessRecord:
+    """Launch in the selected mode, for ``context`` or the current project."""
+    context = context or _CONTEXT
     if _EXECUTION_MODE == "terminal":
-        return newTerminal(command, savePath, cwd=cwd)
-    return _start_background(command, savePath, cwd=cwd)
+        return newTerminal(command, savePath, cwd=cwd, context=context)
+    return _start_background(command, savePath, cwd=cwd, context=context)
 
 
 def _valid_record(data: dict, path: Path) -> ProcessRecord:
@@ -574,6 +617,9 @@ def _valid_record(data: dict, path: Path) -> ProcessRecord:
             raise ValueError("Unexpected task log filename")
     if not isinstance(record.supervised, bool):
         raise ValueError("Invalid supervisor marker")
+    if record.project is not None and (
+            not isinstance(record.project, str) or not _PROJECT_ID.fullmatch(record.project)):
+        raise ValueError("Invalid task project")
     if (record.supervised or record.mode == "terminal") and record.status == "running":
         from .terminal_worker import TerminalTaskHandle
         record._process = TerminalTaskHandle(record.pid, record.process_start_marker, path)
@@ -737,13 +783,13 @@ def normalCapture(command: Sequence[object], *, timeout: float | None = None) ->
 def normalShell(command: Sequence[object], *, timeout: float | None = None) -> subprocess.CompletedProcess:
     """Run an argv command attached to the current terminal (despite the legacy name)."""
     argv = _validate_command(command)
-    enforce(argv)
+    enforce(argv, None, _CONTEXT.scope_file if _CONTEXT else None)
     return subprocess.run(argv, text=True, timeout=timeout, check=False)
 
 
 def progress(command: Sequence[object]) -> int:
     """Run a command without invoking a shell and return its exit code."""
     argv = _validate_command(command)
-    enforce(argv)
+    enforce(argv, None, _CONTEXT.scope_file if _CONTEXT else None)
     process = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return process.wait()

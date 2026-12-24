@@ -1,0 +1,129 @@
+"""HTTP boundary of the local dashboard. Only harmless Python tasks are started."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import re
+import sys
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from dashboard import server as web
+from services import PlannedCommand, REGISTRY
+from utils import projects, run_task as rt
+
+import importlib.util
+from pathlib import Path
+
+_spec = importlib.util.spec_from_file_location("netspion_project_case", Path(__file__).with_name("test_projects.py"))
+_cases = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_cases)
+
+
+class DashboardTests(_cases.ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.web = web.Dashboard(0)
+        threading.Thread(target=self.web.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.addCleanup(self.web.server_close)
+        self.addCleanup(self.web.shutdown)
+        self.cookie = f"{self.web.cookie}={self.web.session}"
+
+    def request(self, method, path, body=None, *, headers=None):
+        base = {"Host": f"127.0.0.1:{self.web.port}", "Cookie": self.cookie}
+        if method == "POST":
+            base |= {"Content-Type": "application/json", "X-Netspion": "1"}
+        base = {k: v for k, v in (base | (headers or {})).items() if v is not None}
+        connection = http.client.HTTPConnection("127.0.0.1", self.web.port, timeout=15)
+        try:
+            connection.request(method, path, json.dumps(body) if body is not None else None, base)
+            response = connection.getresponse()
+            self.headers, text = response.headers, response.read().decode()
+            return response.status, json.loads(text) if response.headers.get_content_type() == "application/json" else text
+        finally:
+            connection.close()
+
+    def test_listens_on_loopback_only(self):
+        self.assertEqual(self.web.server_address[0], "127.0.0.1")
+
+    def test_every_data_route_requires_the_session(self):
+        for headers in ({"Cookie": None}, {"Cookie": f"{self.web.cookie}=wrong"}, {"Cookie": "other=" + self.web.session}):
+            for method, path in (("GET", "/api/state"), ("GET", f"/api/projects/{self.id}/report"),
+                                 ("POST", f"/api/projects/{self.id}/run"), ("POST", "/api/projects")):
+                with self.subTest(path=path, headers=headers):
+                    self.assertEqual(self.request(method, path, {} if method == "POST" else None, headers=headers)[0], 401)
+
+    def test_login_exchanges_the_token_for_a_strict_cookie(self):
+        self.assertEqual(self.request("POST", "/api/login", {"token": "x"}, headers={"Cookie": None})[0], 401)
+        self.assertEqual(self.request("POST", "/api/login", {"token": self.web.token}, headers={"Cookie": None})[0], 200)
+        self.assertRegex(self.headers["Set-Cookie"], r"HttpOnly; SameSite=Strict")
+
+    def test_other_sites_cannot_use_the_session(self):
+        for headers, status in (({"Host": "evil.example"}, 421), ({"Origin": "http://evil.example"}, 403),
+                                ({"Origin": "null"}, 403), ({"X-Netspion": None}, 403), ({"Content-Type": "text/plain"}, 403)):
+            with self.subTest(headers=headers):
+                self.assertEqual(self.request("POST", "/api/projects", {"name": "n", "client": "c"}, headers=headers)[0], status)
+        self.assertEqual(len(projects.list_projects()), 1)
+
+    def test_static_files_are_a_fixed_list(self):
+        self.assertEqual(self.request("GET", "/")[0], 200)
+        self.assertIn("script-src 'self'", self.headers["Content-Security-Policy"])
+        for path in ("/../server.py", "/static/app.js", "/%2e%2e/server.py", "/api/projects/..", "/api/nope"):
+            with self.subTest(path=path):
+                self.assertGreaterEqual(self.request("GET", path)[0], 400)
+
+    def test_page_script_never_parses_untrusted_html(self):
+        script = (web.STATIC / "app.js").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b", script))
+
+    def test_out_of_scope_and_invalid_launches_are_refused(self):
+        self.scope()
+        run = f"/api/projects/{self.id}/run"
+        with patch.object(rt.subprocess, "Popen") as popen:
+            for params, status, text in (({"network": "198.51.100.1"}, 409, "outside scope"), ({"network": ""}, 400, "empty"),
+                                         ({"network": "192.0.2.1", "extra": "x"}, 400, "no admitido"), ({"network": 5}, 400, "no válidos")):
+                with self.subTest(params=params):
+                    code, body = self.request("POST", run, {"module": "active_info", "action": "tcp_port_scan", "params": params})
+                    self.assertEqual(code, status)
+                    self.assertIn(text, body["error"])
+            popen.assert_not_called()
+
+    def test_whole_flow_from_launch_to_report(self):
+        action = REGISTRY["passive_info"].actions["whois"]
+        command = PlannedCommand([sys.executable, "-c", "print('resultado <1>')"])
+        with patch.object(type(action), "plan", return_value=[command]):
+            status, body = self.request("POST", f"/api/projects/{self.id}/run",
+                                        {"module": "passive_info", "action": "whois", "params": {"domain": "lab.htb"}})
+        self.assertEqual(status, 200, body)
+        task, deadline = body["started"][0], time.monotonic() + 15
+        base = f"/api/projects/{self.id}"
+        while self.request("GET", base)[1]["tasks"][0]["status"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(self.request("GET", f"{base}/output/{task}")[1]["lines"], ["resultado <1>"])
+        self.assertEqual(self.request("GET", f"{base}/output/other")[0], 400)
+        self.assertEqual(self.request("POST", f"{base}/stop", {"task_id": task})[0], 409)
+        self.assertEqual(self.request("POST", f"{base}/evidence", {"items": [{"task_id": task}]})[0], 200)
+        status, body = self.request("POST", f"{base}/finding", {"title": "H", "severity": "low", "evidence": [task]})
+        self.assertEqual((status, body["findings"][0]["evidence"]), (200, [task]))
+        status, html = self.request("GET", f"{base}/report?download=1")
+        self.assertEqual(status, 200)
+        self.assertIn("resultado &lt;1&gt;", html)
+        self.assertIn("attachment", self.headers["Content-Disposition"])
+        self.assertIn("default-src 'none'", self.headers["Content-Security-Policy"])
+
+    def test_bad_bodies_and_internal_errors_do_not_stop_the_server(self):
+        for body in ([], "x", 5):
+            self.assertEqual(self.request("POST", "/api/projects", body)[0], 400)
+        self.assertEqual(self.request("POST", "/api/projects", {"name": 5, "client": []})[0], 400)
+        with patch.object(projects, "list_projects", side_effect=OSError("secret-path")), patch.object(web.sys, "stderr"):
+            status, body = self.request("GET", "/api/state")
+        self.assertEqual(status, 500)
+        self.assertNotIn("secret-path", str(body))
+        self.assertEqual(self.request("GET", "/api/state")[0], 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

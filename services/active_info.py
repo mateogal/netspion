@@ -101,10 +101,13 @@ MODULE = ServiceModule(
     ),
 )
 
-MODULE.add(ToolAction("host_discover", "Nmap host discovery", _host_discover))
+MODULE.add(ToolAction("host_discover", "Nmap host discovery", _host_discover,
+                      ("network",), ("pkt_fragment", "mtu"), ("nmap",)))
 for _name, (_extra, _prefix, _summary) in _SCANS.items():
-    MODULE.add(ToolAction(_name, _summary, partial(_nmap_scan, extra_args=_extra, prefix=_prefix)))
-MODULE.add(ToolAction("nslookup_dig", "DNS lookup with nslookup + dig", _nslookup_dig))
-MODULE.add(ToolAction("gitleaks", "GitLeaks secret scanner", _gitleaks))
+    MODULE.add(ToolAction(_name, _summary, partial(_nmap_scan, extra_args=_extra, prefix=_prefix),
+                          ("network",), ("ports", "rate"), ("nmap",)))
+MODULE.add(ToolAction("nslookup_dig", "DNS lookup with nslookup + dig", _nslookup_dig,
+                      ("domain",), (), ("nslookup", "dig")))
+MODULE.add(ToolAction("gitleaks", "GitLeaks secret scanner", _gitleaks, ("git_repo",), (), ("gitleaks",)))
 
 register_module(MODULE)

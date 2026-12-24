@@ -84,6 +84,8 @@ el proceso, por lo que cubre la CLI, SQLMap y cualquier interfaz futura. El arch
 es `DOCS/engagement-scope.local.yaml` (ignorado por Git) o el que indique
 `NETSPION_SCOPE_FILE`. Se relee en cada lanzamiento; `scope` muestra su estado.
 
+- Un proyecto de cliente usa su propio archivo, projects/<id>/scope.yaml, en lugar del
+  global.
 - Falla cerrado: sin archivo, inválido, caducado o con claves de red desconocidas,
   no arranca ninguna herramienta que alcance un objetivo. Las locales sí.
 - Una IP con prefijo cuenta como toda su red: 10.10.10.10/24 exige autorizar el /24.

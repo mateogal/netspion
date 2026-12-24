@@ -7,6 +7,7 @@ DOCS/engagement-scope.example.yaml como DOCS/engagement-scope.local.yaml y decla
 laboratorio, caducidad y objetivos autorizados. Sin ese archivo, las herramientas que
 alcanzan un objetivo quedan bloqueadas. Para tenerlo en otra ruta, por ejemplo uno por
 cliente, usa NETSPION_SCOPE_FILE. El comando scope muestra lo que está vigente.
+Para trabajo con clientes usa proyectos, cada uno con su alcance: ver [panel](dashboard.md).
 
 Instala las dependencias Python en un entorno virtual y los binarios concretos
 que necesites. Las herramientas externas son opcionales durante el desarrollo.
@@ -60,6 +61,7 @@ El AP es especial: salir de su submenú intenta restaurar la sesión de red.
 | process_data ID [--follow] [--lines N] | Cola de stdout (hasta 1 MiB para lectura inicial) |
 | process_errors ID [--follow] [--lines N] | Cola de stderr |
 | end_process ID | Detiene el proceso/grupo registrado, no procesos por nombre |
+| project [use ID \| new CLIENTE NOMBRE \| none] | Consulta o cambia el proyecto activo |
 | exec_mode [background\|terminal] | Consulta o cambia el modo global |
 
 Se acepta PID por compatibilidad; prefiere task_id para no confundir tareas históricas.
@@ -76,6 +78,7 @@ defecto, más marcador); el límite no detiene la herramienta ni sus archivos na
   <categoria>/<task_id>.out.log   # stdout privado
   <categoria>/<task_id>.err.log   # stderr privado
   <categoria>/...                 # resultados nativos de la herramienta
+  projects/<id>/                  # datos de cada cliente, ver dashboard.md
   netspion.log                    # log de aplicación con rotación
   Reporting/report_*.md
   Reporting/tasks_*.csv

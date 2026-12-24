@@ -28,7 +28,7 @@ MODULE = ServiceModule(
         ParamSpec("domain", "Target domain"),
     ),
 )
-MODULE.add(ToolAction("lb_detector", "Load Balancer Detector (lbd)", _lb_detector))
-MODULE.add(ToolAction("waf_detector", "WAF detection (wafw00f)", _waf_detector))
+MODULE.add(ToolAction("lb_detector", "Load Balancer Detector (lbd)", _lb_detector, ("domain",), (), ("lbd",)))
+MODULE.add(ToolAction("waf_detector", "WAF detection (wafw00f)", _waf_detector, ("url",), (), ("wafw00f",)))
 
 register_module(MODULE)

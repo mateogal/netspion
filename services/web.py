@@ -100,7 +100,8 @@ def _wpscan(params, results_dir):
     cookies = verbatim(params, "cookies")
     if cookies:
         argv += ["--cookie", cookies]
-    argv += ["-o", str(results_dir / f"wpscan_{safe_filename(url)}.txt")]
+    # No -o: with it WPScan prints nothing, leaving the task log (and any report
+    # evidence taken from it) empty.
     return [PlannedCommand(argv)]
 
 
@@ -161,23 +162,38 @@ MODULE = ServiceModule(
         ParamSpec("templates", "Resolved nuclei templates dir (optional)"),
     ),
 )
-for _name, _summary, _builder in [
-    ("find_subdomains_sf", "Subdomain finder (SubFinder)", _subfinder),
-    ("find_subdomains_gb", "Subdomain finder (GoBuster DNS)", _gobuster_dns),
-    ("find_url_directories", "URL directory/file brute force (GoBuster dir)", _gobuster_dir),
-    ("fuzzing_url_params", "URL parameter fuzzing (Ffuf)", _ffuf_url),
-    ("fuzzing_req_file", "Request file fuzzing (Ffuf)", _ffuf_request),
-    ("nuclei", "Nuclei vulnerability scanner", _nuclei),
-    ("nuclei_tech", "Nuclei technology detection", _nuclei_tech),
-    ("httpx", "httpx HTTP probe (url or urls_file)", _httpx),
-    ("katana", "Katana web crawler", _katana),
-    ("wpscan", "WPScan WordPress scanner", _wpscan),
-    ("commix", "Commix command injection tester", _commix),
-    ("whatweb", "WhatWeb technology detection", _whatweb),
-    ("waf_detector", "WAF detection (wafw00f)", _waf_detector),
-    ("gitleaks", "GitLeaks secret scanner (git repo)", _gitleaks),
-    ("jsanalyze", "Crawl JavaScript files from URL (katana)", _jsanalyze),
+for _name, _summary, _builder, _needs, _accepts, _tool in [
+    ("find_subdomains_sf", "Subdomain finder (SubFinder)", _subfinder,
+     ("domain",), (), "subfinder"),
+    ("find_subdomains_gb", "Subdomain finder (GoBuster DNS)", _gobuster_dns,
+     ("domain", "wordlist"), (), "gobuster"),
+    ("find_url_directories", "URL directory/file brute force (GoBuster dir)", _gobuster_dir,
+     ("url", "wordlist"), (), "gobuster"),
+    ("fuzzing_url_params", "URL parameter fuzzing (Ffuf)", _ffuf_url,
+     ("url", "wordlist"), (), "ffuf"),
+    ("fuzzing_req_file", "Request file fuzzing (Ffuf)", _ffuf_request,
+     ("request_file", "wordlist"), (), "ffuf"),
+    ("nuclei", "Nuclei vulnerability scanner", _nuclei,
+     ("url",), ("templates",), "nuclei"),
+    ("nuclei_tech", "Nuclei technology detection", _nuclei_tech,
+     ("url",), (), "nuclei"),
+    ("httpx", "httpx HTTP probe (url or urls_file)", _httpx,
+     (), ("url", "urls_file"), "httpx"),
+    ("katana", "Katana web crawler", _katana,
+     ("url",), (), "katana"),
+    ("wpscan", "WPScan WordPress scanner", _wpscan,
+     ("url",), ("cookies",), "wpscan"),
+    ("commix", "Commix command injection tester", _commix,
+     ("url",), ("log_level", "cookies", "bodyData"), "commix"),
+    ("whatweb", "WhatWeb technology detection", _whatweb,
+     ("url",), (), "whatweb"),
+    ("waf_detector", "WAF detection (wafw00f)", _waf_detector,
+     ("url",), (), "wafw00f"),
+    ("gitleaks", "GitLeaks secret scanner (git repo)", _gitleaks,
+     ("git_repo",), (), "gitleaks"),
+    ("jsanalyze", "Crawl JavaScript files from URL (katana)", _jsanalyze,
+     ("url",), (), "katana"),
 ]:
-    MODULE.add(ToolAction(_name, _summary, _builder))
+    MODULE.add(ToolAction(_name, _summary, _builder, _needs, _accepts, (_tool,)))
 
 register_module(MODULE)

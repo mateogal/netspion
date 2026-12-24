@@ -10,6 +10,7 @@ import cmd2
 from cmd2 import Settable
 
 from services.base import ServiceModule, ToolInputError
+from utils import projects
 from utils import run_task as rt
 from utils import string_format as sf
 from utils.logger import get_logger, setup_logger
@@ -38,6 +39,9 @@ class BaseShell(cmd2.Cmd):
     """
 
     service_module: ServiceModule | None = None
+    _category = "Main"
+    _results_dir: Path | None = None  # explicit overrides of the computed paths
+    _results_path: str | None = None
 
     def __init__(
         self,
@@ -50,12 +54,7 @@ class BaseShell(cmd2.Cmd):
         self._description = description or category
         self.results_root = rt.get_results_root()
 
-        # ── per-category results dir ──────────────────────────────────
-        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in category)
         private_directory(self.results_root)
-        self.results_dir = private_directory(self.results_root / safe)
-        # Legacy adapters concatenate filenames; keep that API until migrated.
-        self.resultsPath = str(self.results_dir) + os.sep
 
         # ── logging ───────────────────────────────────────────────────
         setup_logger(self.results_root)
@@ -87,6 +86,30 @@ class BaseShell(cmd2.Cmd):
         self.poutput(
             sf.info("ALL RESULTS WILL BE STORED IN: ") + sf.success(self.resultsPath)
         )
+
+    @property
+    def results_dir(self) -> Path:
+        """This category's folder, inside the active project if there is one."""
+        if self._results_dir is not None:
+            return self._results_dir
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in self._category)
+        context = rt.get_launch_context()
+        if context is not None:
+            return projects.results_directory(context.project, safe)
+        return private_directory(rt.get_results_root() / safe)
+
+    @results_dir.setter
+    def results_dir(self, value: Path) -> None:
+        self._results_dir = value
+
+    @property
+    def resultsPath(self) -> str:
+        """``results_dir`` with a trailing separator, for adapters that concatenate."""
+        return self._results_path if self._results_path is not None else str(self.results_dir) + os.sep
+
+    @resultsPath.setter
+    def resultsPath(self, value: str) -> None:
+        self._results_path = value
 
     def set_str(self, name: str, default: str = "", help_text: str = "") -> None:
         self.add_settable(Settable(name, str, help_text or name, self))

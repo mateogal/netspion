@@ -4,6 +4,7 @@ import os
 import shlex
 import shutil
 
+from utils import projects
 from utils import run_task as rt
 from utils import scope
 from cmd2 import CommandSet, with_default_category
@@ -17,8 +18,35 @@ class UtilsCommandSet(CommandSet):
 
     def do_scope(self, arg):
         "Show the authorized scope enforced on every launch (re-read each time)"
-        for line in scope.describe():
+        context = rt.get_launch_context()
+        for line in scope.describe(context.scope_file if context else None):
             self._cmd.poutput(line)
+
+    def do_project(self, arg):
+        "Client project for later launches: project [use ID | new CLIENT NAME | none]"
+        try:
+            words = shlex.split(str(arg))
+            if words[:1] == ["use"] and len(words) == 2:
+                rt.set_launch_context(projects.context(words[1]))
+            elif words[:1] == ["new"] and len(words) == 3:
+                created = projects.create(words[2], words[1])
+                rt.set_launch_context(projects.context(created["id"]))
+                self._cmd.poutput(f"Define its scope in the dashboard or in {projects.scope_path(created['id'])}")
+            elif words == ["none"]:
+                rt.set_launch_context(None)
+            elif words:
+                raise ValueError('Usage: project [use ID | new "CLIENT" "NAME" | none]')
+        except (OSError, ValueError) as exc:
+            self._cmd.perror(str(exc))
+            return
+        context = rt.get_launch_context()
+        active = context.project if context else None
+        if not words:
+            for project in projects.list_projects():
+                details = project["details"]
+                mark = "*" if project["id"] == active else " "
+                self._cmd.poutput(f"{mark} {project['id']}  {details['client']} - {details['name']}")
+        self._cmd.poutput(f"Active project: {active or 'none'}")
 
     def do_check_processes(self, arg):
         "Show processes status"

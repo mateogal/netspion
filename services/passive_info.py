@@ -34,7 +34,7 @@ MODULE = ServiceModule(
         ParamSpec("limit", "theHarvester result limit", default="500"),
     ),
 )
-MODULE.add(ToolAction("whois", "WHOIS lookup", _whois))
-MODULE.add(ToolAction("theharvester", "theHarvester OSINT", _theharvester))
+MODULE.add(ToolAction("whois", "WHOIS lookup", _whois, ("domain",), (), ("whois",)))
+MODULE.add(ToolAction("theharvester", "theHarvester OSINT", _theharvester, ("domain", "limit"), (), ("theHarvester",)))
 
 register_module(MODULE)

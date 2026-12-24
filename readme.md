@@ -8,6 +8,7 @@
 Netspion está orientado a Kali Linux, CTF y laboratorios autorizados de Hack The Box.
 Consulta [flujo de uso](DOCS/workflow.md), [arquitectura](DOCS/architecture.md),
 [buenas prácticas](DOCS/best-practices.md), [seguridad operativa](DOCS/security.md),
+[panel web e informes](DOCS/dashboard.md),
 [sesiones Wi-Fi y recuperación](DOCS/wifi-sessions.md) y [auditoría](DOCS/audit.md).
 
 Las tareas admiten `exec_mode background` o `exec_mode terminal` (Kali/Linux), logs

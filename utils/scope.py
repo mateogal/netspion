@@ -111,6 +111,11 @@ def load_scope(path: Path | None = None) -> Scope:
         if isinstance(exc, ScopeError):
             raise
         raise ScopeError(f"Scope file could not be read ({type(exc).__name__}): {path}") from None
+    return parse_scope(data, path)
+
+
+def parse_scope(data: object, path: Path) -> Scope:
+    """Validate already-parsed scope content; ``path`` is only for messages."""
     if not isinstance(data, dict) or data.get("schema_version") != 1:
         raise ScopeError("Scope file: schema_version must be 1")
     engagement, network = data.get("engagement"), data.get("network")
@@ -147,8 +152,8 @@ def load_scope(path: Path | None = None) -> Scope:
                  tuple(domains), tuple(bssids), str(network.get("vpn_interface") or "").strip())
 
 
-def active_scope() -> Scope:
-    scope = load_scope()
+def active_scope(path: Path | None = None) -> Scope:
+    scope = load_scope(path)
     if datetime.now(timezone.utc) >= scope.expires_at:
         raise ScopeError(f"Scope {scope.lab_id!r} expired at {scope.expires_at.isoformat()}")
     return scope
@@ -451,13 +456,16 @@ def _check_unknown(argv: Sequence[str], scope: Scope, cwd: Path) -> int:
     return checked
 
 
-def enforce(argv: Sequence[str], cwd: str | os.PathLike | None = None) -> None:
-    """Raise ScopeError unless every target in argv is authorized right now."""
+def enforce(argv: Sequence[str], cwd: str | os.PathLike | None = None, path: Path | None = None) -> None:
+    """Raise ScopeError unless every target in argv is authorized right now.
+
+    ``path`` selects a project's scope file instead of the global one.
+    """
     name = _tool_name(argv[0])
     if _is_local(name, argv):
         return
     try:
-        scope = active_scope()
+        scope = active_scope(path)
         directory = Path(cwd or os.getcwd())
         policy = POLICIES.get(name)
         checked = (_check_policy(policy, argv, scope, directory) if policy
@@ -469,10 +477,10 @@ def enforce(argv: Sequence[str], cwd: str | os.PathLike | None = None) -> None:
         raise ScopeError(f"Blocked {shown}: {exc}") from None
 
 
-def describe() -> Iterable[str]:
+def describe(path: Path | None = None) -> Iterable[str]:
     """Human-readable status lines for the CLI."""
     try:
-        scope = active_scope()
+        scope = active_scope(path)
     except ScopeError as exc:
         return [f"Scope NOT active: {exc}.", "Tools that reach a target are blocked."]
     return [

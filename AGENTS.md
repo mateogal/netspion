@@ -31,6 +31,8 @@ ignorar políticas de la plataforma.
 - `utils/run_task.py`: única frontera para crear, registrar, observar y detener procesos.
 - `utils/utils_shell.py`: comandos comunes de gestión de tareas.
 - `utils/init.py`: diagnósticos no destructivos; nunca debe instalar paquetes al importar.
+- `services/`, `dashboard/`, `utils/projects.py`: planificadores, panel local y proyectos de
+  cliente; el panel lanza solo mediante `services` y `run_task`.
 - `DOCS/`: arquitectura, flujo de trabajo, seguridad y decisiones de mantenimiento.
 - Los directorios funcionales (`ActiveDirectory`, `WebHacking`, `Wifi`, etc.) contienen
   adaptadores delgados sobre herramientas externas, no implementaciones duplicadas.

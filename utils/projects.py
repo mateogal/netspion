@@ -1,0 +1,314 @@
+"""Client engagements: their scope, tasks, evidence selection and findings.
+
+Everything about a project lives in ``<results_root>/projects/<id>/`` so one
+client's data can be archived or deleted on its own:
+
+    project.json   details, findings and which task output goes in the report
+    scope.yaml     authorized targets, enforced on every launch of the project
+    results/       logs and native tool output of tasks started in the project
+    reports/       reports exported from the CLI
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+import unicodedata
+import uuid
+from contextlib import contextmanager
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+from utils import cvss
+from utils import run_task as rt
+from utils import scope
+from utils.storage import atomic_write, contained_path, private_directory
+
+SEVERITIES = ("critical", "high", "medium", "low", "info")
+FINDING_STATES = ("open", "fixed", "accepted")
+_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
+_FINDING_ID = re.compile(r"[a-f0-9]{8}")
+_TASK_ID = re.compile(r"[A-Za-z0-9_.-]{1,160}")
+_LOCK = threading.RLock()
+
+DETAILS = {  # field -> maximum length
+    "name": 120, "client": 120, "company": 120, "tester": 120, "contact": 200, "classification": 60,
+    "version": 20, "started_on": 10, "ended_on": 10, "executive_summary": 20000, "methodology": 20000,
+    "limitations": 20000, "conclusion": 20000,
+}
+_FINDING_TEXT = {"title": 200, "affected": 4000, "description": 20000, "impact": 20000,
+                 "remediation": 20000, "references": 4000}
+
+
+class ProjectError(ValueError):
+    """Invalid project data; the message is safe to show."""
+
+
+def _text(value: object, limit: int, label: str) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ProjectError(f"{label}: se esperaba texto")
+    value = value.replace("\r\n", "\n").strip()
+    if len(value) > limit:
+        raise ProjectError(f"{label}: máximo {limit} caracteres")
+    if any(ord(c) < 32 and c not in "\n\t" for c in value):
+        raise ProjectError(f"{label}: contiene caracteres de control")
+    return value
+
+
+def _task_ids(value: object) -> list[str]:
+    if not isinstance(value, list) or any(not isinstance(i, str) or not _TASK_ID.fullmatch(i) for i in value):
+        raise ProjectError("Lista de tareas no válida")
+    return list(dict.fromkeys(value))
+
+
+# ── Storage ──────────────────────────────────────────────────────────────────
+
+
+def _root() -> Path:
+    return rt.get_results_root() / "projects"
+
+
+def directory(project_id: str) -> Path:
+    if not isinstance(project_id, str) or not _ID.fullmatch(project_id):
+        raise ProjectError("Identificador de proyecto no válido")
+    return contained_path(_root() / project_id, rt.get_results_root())
+
+
+def scope_path(project_id: str) -> Path:
+    return directory(project_id) / "scope.yaml"
+
+
+def context(project_id: str) -> rt.LaunchContext:
+    """What run_task needs to tag a launch and apply this project's scope."""
+    load(project_id)
+    return rt.LaunchContext(project_id, scope_path(project_id))
+
+
+def results_directory(project_id: str, category: str) -> Path:
+    return private_directory(directory(project_id) / "results" / category)
+
+
+def load(project_id: str) -> dict:
+    path = directory(project_id) / "project.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ProjectError(f"No existe el proyecto {project_id}") from None
+    except (OSError, ValueError):
+        raise ProjectError(f"No se pudo leer el proyecto {project_id}") from None
+    if not isinstance(data, dict) or data.get("schema") != 1 or data.get("id") != project_id:
+        raise ProjectError(f"El archivo del proyecto {project_id} no es válido")
+    return data
+
+
+def list_projects() -> list[dict]:
+    projects = []
+    if _root().is_dir():
+        for path in _root().iterdir():
+            try:
+                projects.append(load(path.name))
+            except ValueError:
+                continue
+    return sorted(projects, key=lambda item: item["created_at"], reverse=True)
+
+
+@contextmanager
+def _editing(project_id: str):
+    """Read, modify and atomically replace; nothing is written on error."""
+    with _LOCK:
+        data = load(project_id)
+        yield data
+        atomic_write(directory(project_id) / "project.json", json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def create(name: str, client: str) -> dict:
+    name, client = _text(name, 120, "Nombre"), _text(client, 120, "Cliente")
+    if not name or not client:
+        raise ProjectError("Indica el cliente y el nombre del proyecto")
+    plain = unicodedata.normalize("NFKD", f"{client} {name}").encode("ascii", "ignore").decode().lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:40].strip("-") or "proyecto"
+    data = {
+        "schema": 1, "id": f"{slug}-{uuid.uuid4().hex[:6]}",
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "details": {**dict.fromkeys(DETAILS, ""), "name": name, "client": client,
+                    "classification": "Confidencial", "version": "1.0", "started_on": date.today().isoformat()},
+        "attached": [], "evidence": [], "findings": [],
+    }
+    path = private_directory(directory(data["id"])) / "project.json"
+    atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False))
+    return data
+
+
+def update_details(project_id: str, changes: dict) -> dict:
+    if not isinstance(changes, dict) or set(changes) - set(DETAILS):
+        raise ProjectError("Datos del proyecto no válidos")
+    clean = {key: _text(value, DETAILS[key], key) for key, value in changes.items()}
+    for key in ("started_on", "ended_on"):
+        if clean.get(key):
+            try:
+                date.fromisoformat(clean[key])
+            except ValueError:
+                raise ProjectError("Las fechas deben tener el formato AAAA-MM-DD") from None
+    if any(key in clean and not clean[key] for key in ("name", "client")):
+        raise ProjectError("El cliente y el nombre no pueden quedar vacíos")
+    with _editing(project_id) as data:
+        data["details"].update(clean)
+    return data
+
+
+# ── Scope ────────────────────────────────────────────────────────────────────
+
+
+def get_scope(project_id: str) -> dict:
+    """Editable values plus the verdict of the same check used on launch."""
+    path = scope_path(project_id)
+    result = {"targets": [], "domains": [], "bssids": [], "vpn_interface": "", "expires_at": "", "problem": ""}
+    try:
+        current = scope.load_scope(path)
+        result.update(targets=[str(n) for n in current.networks], domains=list(current.domains),
+                      bssids=list(current.bssids), vpn_interface=current.vpn_interface,
+                      expires_at=current.expires_at.isoformat())
+        scope.active_scope(path)
+    except scope.ScopeError as exc:
+        result["problem"] = "Todavía no se definió el alcance" if not path.exists() else str(exc)
+    return result
+
+
+def set_scope(project_id: str, values: dict) -> dict:
+    import yaml
+
+    if not isinstance(values, dict):
+        raise ProjectError("Alcance no válido")
+    load(project_id)
+    content = {
+        "schema_version": 1,
+        "engagement": {"lab_id": project_id, "expires_at": values.get("expires_at")},
+        "network": {
+            "vpn_interface": _text(values.get("vpn_interface"), 32, "Interfaz"),
+            "allowed_targets": values.get("targets") or [], "allowed_domains": values.get("domains") or [],
+            "allowed_bssids": values.get("bssids") or [],
+        },
+    }
+    path = scope_path(project_id)
+    scope.parse_scope(content, path)  # refuse to store something that cannot be enforced
+    atomic_write(path, yaml.safe_dump(content, sort_keys=False, allow_unicode=True))
+    return get_scope(project_id)
+
+
+# ── Tasks and evidence ───────────────────────────────────────────────────────
+
+
+def tasks(project_id: str) -> list[rt.ProcessRecord]:
+    """Tasks started in the project, plus earlier ones attached by hand."""
+    attached = set(load(project_id)["attached"])
+    return [r for r in rt.list_processes()
+            if r.project == project_id or (r.project is None and r.task_id in attached)]
+
+
+def unassigned() -> list[rt.ProcessRecord]:
+    taken = {task_id for project in list_projects() for task_id in project["attached"]}
+    return [r for r in rt.list_processes() if r.project is None and r.task_id not in taken]
+
+
+def find_task(project_id: str, task_id: str) -> rt.ProcessRecord:
+    record = next((r for r in tasks(project_id) if r.task_id == task_id), None)
+    if record is None:
+        raise ProjectError("La tarea no pertenece a este proyecto")
+    return record
+
+
+def attach(project_id: str, task_ids: object) -> dict:
+    with _LOCK:
+        wanted = _task_ids(task_ids)
+        if set(wanted) - {r.task_id for r in unassigned()}:
+            raise ProjectError("Alguna tarea no existe o ya pertenece a un proyecto")
+        with _editing(project_id) as data:
+            data["attached"] += wanted
+    return data
+
+
+def set_evidence(project_id: str, items: object) -> dict:
+    """Replace the ordered selection of task output for the report.
+
+    Output is referenced by line ranges and read from the log when the report
+    is built, so evidence cannot drift from what the tool actually printed.
+    """
+    if not isinstance(items, list) or len(items) > 500:
+        raise ProjectError("Selección de evidencias no válida")
+    known, clean = {r.task_id for r in tasks(project_id)}, []
+    for item in items:
+        if not isinstance(item, dict) or item.get("task_id") not in known:
+            raise ProjectError("La evidencia debe ser una tarea de este proyecto")
+        if item["task_id"] in {c["task_id"] for c in clean}:
+            raise ProjectError("Una tarea está seleccionada dos veces")
+        first, last = item.get("first", 1), item.get("last", 60)
+        if type(first) is not int or type(last) is not int or not 1 <= first <= last or last - first >= 2000:
+            raise ProjectError("Rango de líneas no válido (máximo 2000 líneas)")
+        if item.get("stream", "stdout") not in ("stdout", "stderr"):
+            raise ProjectError("Salida no válida")
+        mask = item.get("mask", [])
+        if not isinstance(mask, list) or len(mask) > 50:
+            raise ProjectError("Lista de textos a ocultar no válida")
+        clean.append({
+            "task_id": item["task_id"], "title": _text(item.get("title"), 200, "Título"),
+            "note": _text(item.get("note"), 8000, "Comentario"), "stream": item.get("stream", "stdout"),
+            "first": first, "last": last, "mask": [m for m in (_text(v, 200, "Texto oculto") for v in mask) if m],
+        })
+    with _editing(project_id) as data:
+        data["evidence"] = clean
+        chosen = {c["task_id"] for c in clean}
+        for finding in data["findings"]:
+            finding["evidence"] = [i for i in finding["evidence"] if i in chosen]
+    return data
+
+
+# ── Findings ─────────────────────────────────────────────────────────────────
+
+
+def save_finding(project_id: str, values: dict) -> dict:
+    """Create a finding, or replace the one whose id is given."""
+    if not isinstance(values, dict):
+        raise ProjectError("Hallazgo no válido")
+    finding = {key: _text(values.get(key), limit, key) for key, limit in _FINDING_TEXT.items()}
+    if not finding["title"]:
+        raise ProjectError("El hallazgo necesita un título")
+    vector = _text(values.get("cvss_vector"), 100, "CVSS").upper()
+    if vector:
+        try:
+            score = cvss.base_score(vector)
+        except ValueError as exc:
+            raise ProjectError(str(exc)) from None
+        finding.update(cvss_vector=vector, cvss_score=score, severity=cvss.severity(score))
+    else:
+        finding.update(cvss_vector="", cvss_score=None, severity=values.get("severity"))
+    finding["status"] = values.get("status", "open")
+    if finding["severity"] not in SEVERITIES or finding["status"] not in FINDING_STATES:
+        raise ProjectError("Severidad o estado no válidos")
+    finding["evidence"] = _task_ids(values.get("evidence", []))
+    identifier = values.get("id") or uuid.uuid4().hex[:8]
+    if not isinstance(identifier, str) or not _FINDING_ID.fullmatch(identifier):
+        raise ProjectError("Hallazgo no válido")
+    with _editing(project_id) as data:
+        if set(finding["evidence"]) - {item["task_id"] for item in data["evidence"]}:
+            raise ProjectError("Primero añade esas tareas al informe")
+        positions = [i for i, f in enumerate(data["findings"]) if f["id"] == identifier]
+        if values.get("id") and not positions:
+            raise ProjectError("El hallazgo ya no existe")
+        finding["id"] = identifier
+        if positions:
+            data["findings"][positions[0]] = finding
+        else:
+            data["findings"].append(finding)
+    return data
+
+
+def delete_finding(project_id: str, finding_id: str) -> dict:
+    with _editing(project_id) as data:
+        remaining = [f for f in data["findings"] if f["id"] != finding_id]
+        if len(remaining) == len(data["findings"]):
+            raise ProjectError("El hallazgo ya no existe")
+        data["findings"] = remaining
+    return data

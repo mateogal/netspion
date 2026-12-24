@@ -9,7 +9,6 @@ import os
 import platform
 import re
 import shlex
-import stat
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -18,11 +17,14 @@ import cmd2
 from cmd2 import with_default_category
 
 import utils.run_task as rt
+from Reporting import client_report
+from utils import projects
 import utils.string_format as sf
 from utils.base_shell import BaseShell
+from utils.evidence import open_log
+from utils.storage import private_directory
 
 MAX_EXCERPT_BYTES = 16 * 1024
-_TASK_ID = re.compile(r"[A-Za-z0-9_.-]+\Z")
 _MARKDOWN = re.compile(r"([\\`*_{}\[\]()#+.!|>~-])")
 
 
@@ -47,36 +49,13 @@ def _text(value: object) -> str:
 
 def _read_excerpt(record: dict[str, Any], stream: str, results_root: Path) -> str:
     """Read only a task-owned regular log under the trusted root, at bounded cost."""
-    task_id = str(record.get("task_id", ""))
-    if not _TASK_ID.fullmatch(task_id) or task_id in (".", ".."):
-        return ""
-    raw_path = record.get(f"{stream}_path")
-    if not isinstance(raw_path, str) or not raw_path:
-        return ""
-    suffix = "out" if stream == "stdout" else "err"
-    path = Path(raw_path)
-    if path.name != f"{task_id}.{suffix}.log":
+    handle = open_log(record, stream, results_root)
+    if handle is None:
         return ""
     try:
-        root = results_root.absolute()
-        candidate = path.absolute()
-        candidate.relative_to(root)
-        for component in (candidate, *candidate.parents):
-            if component.is_symlink() or (
-                hasattr(component, "is_junction") and component.is_junction()
-            ):
-                return ""
-        candidate.resolve(strict=True).relative_to(root.resolve(strict=True))
-        if not stat.S_ISREG(candidate.lstat().st_mode):
-            return ""
-        descriptor = os.open(
-            candidate, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        )
-        with os.fdopen(descriptor, "rb") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return ""
+        with handle:
             content = handle.read(MAX_EXCERPT_BYTES + 1)
-    except (OSError, ValueError, RuntimeError):
+    except OSError:
         return ""
     truncated = len(content) > MAX_EXCERPT_BYTES
     excerpt = content[:MAX_EXCERPT_BYTES].decode("utf-8", errors="replace").strip()
@@ -193,6 +172,24 @@ class ReportingShell(BaseShell):
             self.perror(f"Could not generate report: {exc}")
             return
         self.poutput(sf.success(f"Report saved: {out}"))
+
+    def do_client_report(self, arg):
+        "Export the active project's client report as HTML (print it to PDF from a browser)"
+        context = rt.get_launch_context()
+        if context is None:
+            self.perror("Select a project first: project use ID")
+            return
+        try:
+            out = projects.directory(context.project) / "reports" / f"report_{datetime.now():%Y%m%d_%H%M%S_%f}.html"
+            private_directory(out.parent)
+            _write_export(out, client_report.build(context.project))
+            missing = client_report.pending(projects.load(context.project))
+        except (OSError, ValueError) as exc:
+            self.perror(f"Could not generate report: {exc}")
+            return
+        self.poutput(sf.success(f"Report saved: {out}"))
+        for note in missing:
+            self.poutput(sf.warning(note))
 
     def do_list_logs(self, arg):
         "List the latest 50 tasks from the supervisor registry"
