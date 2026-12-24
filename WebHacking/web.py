@@ -32,6 +32,7 @@ class WebHacking(BaseShell):
         self.wordlist = ""
         self.cookies = ""
         self.request_file = ""
+        self.request_proto = "https"
         self.log_level = ""
         self.bodyData = ""
         self.threads = "50"
@@ -39,6 +40,7 @@ class WebHacking(BaseShell):
         self.add_settable(cmd2.Settable("wordlist", str, "Wordlist file path", self, completer=cmd2.Cmd.path_complete))
         self.add_settable(cmd2.Settable("domain", str, "Target domain", self))
         self.add_settable(cmd2.Settable("request_file", str, "Request file path", self, completer=cmd2.Cmd.path_complete))
+        self.add_settable(cmd2.Settable("request_proto", str, "Request file protocol (https or http)", self))
         self.add_settable(cmd2.Settable("log_level", str, "Log level", self))
         self.add_settable(cmd2.Settable("bodyData", str, "POST body data", self))
         self.add_settable(cmd2.Settable("cookies", str, "Cookies", self))

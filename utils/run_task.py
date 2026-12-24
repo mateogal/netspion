@@ -49,6 +49,7 @@ _SENSITIVE_FLAGS = {
     "--hashes",
     "-hashes",
     "--cookie",
+    "--cookie-string",
     "--data",
     "-h",  # netexec/crackmapexec -H (matched case-insensitively)
     "--pw-nt-hash",

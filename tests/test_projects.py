@@ -171,6 +171,12 @@ class ReportTests(ProjectCase):
         projects.save_finding(self.id, {**projects.load(self.id)["findings"][0], "evidence": [task]})
         self.assertEqual(client_report.pending(projects.load(self.id)), [])
 
+    def test_ffuf_progress_is_not_mixed_with_results(self):
+        progress = ":: Progress: [3/4] :: Job [1/1] :: 0 req/sec :: Duration: [0:00:00] :: Errors: 0 ::"
+        self.assertEqual(evidence.clean(progress * 2 + "admin   [Status: 200]"), "admin   [Status: 200]")
+        self.assertEqual(evidence.clean(progress), progress)
+        self.assertEqual(evidence.clean("old\x1b[2Knew"), "new")
+
     def test_log_lines_are_cleaned_and_bounded(self):
         log = self.root / "x.out.log"
         log.write_bytes(b"10%\r50%\r100%\r\n\x1b]0;title\x07ok\x00\n" + b"a" * 5000 + b"\nlast")

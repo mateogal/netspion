@@ -47,10 +47,17 @@ def open_log(record: dict[str, Any], stream: str, results_root: Path) -> BinaryI
         return None
 
 
+# Erasing the whole line restarts it, like a carriage return.
+_ERASE = re.compile(r"\x1b\[2K")
+# ffuf prints results right after its progress counter when it has no terminal.
+_FFUF_PROGRESS = re.compile(r"^(?::: Progress: \[\d+/\d+\] :: Job \[\d+/\d+\] ::.*?:: Errors: \d+ ::)+(?=.)")
+
+
 def clean(line: str) -> str:
     """Text as a terminal would leave it: no escapes, last state of progress lines."""
-    line = _ANSI.sub("", line).rstrip("\r\n").rsplit("\r", 1)[-1]
+    line = _ANSI.sub("", _ERASE.sub("\r", line)).rstrip("\r\n").rsplit("\r", 1)[-1]
     line = "".join(c for c in line if c == "\t" or (c >= " " and c != "\x7f"))
+    line = _FFUF_PROGRESS.sub("", line)
     return line if len(line) <= MAX_LINE else line[:MAX_LINE] + " […]"
 
 

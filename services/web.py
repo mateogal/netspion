@@ -13,11 +13,13 @@ from pathlib import Path
 from utils.validation import safe_filename
 
 from services.base import (
+    HTTPX,
     ParamSpec,
     PlannedCommand,
     ServiceModule,
     ToolAction,
     ToolInputError,
+    choice,
     optional,
     register_module,
     required,
@@ -34,7 +36,7 @@ def _subfinder(params, results_dir):
 def _gobuster_dns(params, results_dir):
     domain = required(params, "domain")
     wordlist = required(params, "wordlist")
-    return [PlannedCommand(["gobuster", "dns", "-d", domain, "-w", wordlist,
+    return [PlannedCommand(["gobuster", "dns", "--domain", domain, "-w", wordlist,
                             "-o", str(results_dir / f"gobuster_dns_{safe_filename(domain)}.txt")])]
 
 
@@ -55,7 +57,8 @@ def _ffuf_url(params, results_dir):
 def _ffuf_request(params, results_dir):
     request_file = required(params, "request_file")
     wordlist = required(params, "wordlist")
-    return [PlannedCommand(["ffuf", "-request", request_file, "-w", wordlist,
+    protocol = choice(params, "request_proto", ("https", "http"), "https")
+    return [PlannedCommand(["ffuf", "-request", request_file, "-request-proto", protocol, "-w", wordlist,
                             "-o", str(results_dir / f"ffuf_req_{safe_filename(request_file)}.json")])]
 
 
@@ -83,7 +86,7 @@ def _httpx(params, results_dir):
         source_args = ["-l", str(source)]
     else:
         source_args = ["-u", required(params, "url", "url (or pass a urls file)")]
-    argv = ["httpx", *source_args, "-silent", "-title", "-status-code", "-web-server",
+    argv = [HTTPX, *source_args, "-silent", "-title", "-status-code", "-web-server",
             "-content-length", "-o", str(results_dir / "httpx_results.txt")]
     return [PlannedCommand(argv)]
 
@@ -99,7 +102,7 @@ def _wpscan(params, results_dir):
     argv = ["wpscan", "--url", url, "--random-user-agent", "-e", "vp,vt,tt"]
     cookies = verbatim(params, "cookies")
     if cookies:
-        argv += ["--cookie", cookies]
+        argv += ["--cookie-string", cookies]
     # No -o: with it WPScan prints nothing, leaving the task log (and any report
     # evidence taken from it) empty.
     return [PlannedCommand(argv)]
@@ -154,6 +157,7 @@ MODULE = ServiceModule(
         ParamSpec("domain", "Target domain"),
         ParamSpec("wordlist", "Wordlist file path", kind="path"),
         ParamSpec("request_file", "Request file path", kind="path"),
+        ParamSpec("request_proto", "Request file protocol", kind="choice", choices=("https", "http"), default="https"),
         ParamSpec("urls_file", "URLs file for httpx", kind="path"),
         ParamSpec("cookies", "Cookies", secret=True),
         ParamSpec("log_level", "commix level"),
@@ -172,13 +176,13 @@ for _name, _summary, _builder, _needs, _accepts, _tool in [
     ("fuzzing_url_params", "URL parameter fuzzing (Ffuf)", _ffuf_url,
      ("url", "wordlist"), (), "ffuf"),
     ("fuzzing_req_file", "Request file fuzzing (Ffuf)", _ffuf_request,
-     ("request_file", "wordlist"), (), "ffuf"),
+     ("request_file", "wordlist"), ("request_proto",), "ffuf"),
     ("nuclei", "Nuclei vulnerability scanner", _nuclei,
      ("url",), ("templates",), "nuclei"),
     ("nuclei_tech", "Nuclei technology detection", _nuclei_tech,
      ("url",), (), "nuclei"),
     ("httpx", "httpx HTTP probe (url or urls_file)", _httpx,
-     (), ("url", "urls_file"), "httpx"),
+     (), ("url", "urls_file"), HTTPX),
     ("katana", "Katana web crawler", _katana,
      ("url",), (), "katana"),
     ("wpscan", "WPScan WordPress scanner", _wpscan,

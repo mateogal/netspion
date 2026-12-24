@@ -90,7 +90,16 @@ processes. El archivo config.json solo se usa si un consumidor invoca utils.sett
 
 ## Comandos corregidos
 
-- HTTPX usa -l para un archivo existente o -u para URL/dominio configurado.
+- HTTPX usa -l para un archivo existente o -u para URL/dominio configurado. El binario
+  es httpx-toolkit: en Kali, httpx es otro programa (un cliente HTTP de Python).
+- amass (versión 5) guarda los hallazgos en su propia base, no en un archivo: ejecuta
+  amass y luego amass_names para listarlos. amass_intel ya no existe en esa versión.
+  La primera vez, amass pide permisos de root para descargar datos de libpostal.
+- dns_enum no usa --enum: consultaría whois y DNS inverso de rangos de red completos.
+- gobuster dns usa --domain; en las versiones actuales -d es un retardo.
+- fuzzing_req_file supone HTTPS; para un objetivo sin TLS, set request_proto http.
+- vuln_scan y nse_http excluyen los scripts dos (nse_http también brute) y nse_all los
+  broadcast, que alcanzan equipos fuera del alcance.
 - Web incluye sqlmap [opciones]; el menú legacy también genera tareas gestionadas.
 - Secretsdump desde hash requiere dominio, usuario, target_name o addr, y hash NT/LM:NT.
 - AD recopila contraseñas con getpass antes del arranque no interactivo.

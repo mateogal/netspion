@@ -34,12 +34,16 @@ class OsintShell(BaseShell):
         self.do_help("-v")
 
     def do_amass(self, arg):
-        "Amass subdomain enumeration (passive + active)"
+        "Amass subdomain enumeration (passive); see results with amass_names"
         self.run_action("amass")
 
+    def do_amass_names(self, arg):
+        "List the subdomains Amass already found for the domain"
+        self.run_action("amass_names")
+
     def do_amass_intel(self, arg):
-        "Amass open-source intel gathering"
-        self.run_action("amass_intel")
+        "Removed in Amass 5: use amass and then amass_names"
+        self.perror("Amass 5 no longer has 'intel'. Use amass and then amass_names.")
 
     def do_assetfinder(self, arg):
         "AssetFinder subdomain enumeration"

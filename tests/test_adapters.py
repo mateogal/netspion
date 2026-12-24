@@ -32,7 +32,7 @@ class WebAdapterTests(unittest.TestCase):
         shell = subject(WebHacking, url="http://web.htb")
         shell.do_httpx("")
         command = shell.run.call_args.args[0]
-        self.assertEqual(command[:3], ["httpx", "-u", "http://web.htb"])
+        self.assertEqual(command[:3], ["httpx-toolkit", "-u", "http://web.htb"])
         self.assertNotIn("-l", command)
 
     def test_httpx_sends_file_path_with_spaces_as_one_argument(self):
@@ -42,7 +42,7 @@ class WebAdapterTests(unittest.TestCase):
             shell = subject(WebHacking, url="http://unused.htb")
             shell.do_httpx(str(source))
             command = shell.run.call_args.args[0]
-            self.assertEqual(command[:3], ["httpx", "-l", str(source)])
+            self.assertEqual(command[:3], ["httpx-toolkit", "-l", str(source)])
             self.assertNotIn("http://unused.htb", command)
 
     def test_httpx_missing_file_does_not_start_tool(self):
@@ -82,7 +82,7 @@ class OsintAdapterTests(unittest.TestCase):
     def test_httpx_sends_configured_domain(self):
         shell = subject(OsintShell, domain="lab.htb")
         shell.do_httpx("")
-        self.assertEqual(shell.run.call_args.args[0][:3], ["httpx", "-u", "lab.htb"])
+        self.assertEqual(shell.run.call_args.args[0][:3], ["httpx-toolkit", "-u", "lab.htb"])
 
     def test_httpx_file_source(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -90,7 +90,7 @@ class OsintAdapterTests(unittest.TestCase):
             source.touch()
             shell = subject(OsintShell, domain="lab.htb")
             shell.do_httpx(str(source))
-            self.assertEqual(shell.run.call_args.args[0][:3], ["httpx", "-l", str(source)])
+            self.assertEqual(shell.run.call_args.args[0][:3], ["httpx-toolkit", "-l", str(source)])
 
     def test_httpx_missing_file_does_not_launch(self):
         shell = subject(OsintShell, domain="lab.htb")

@@ -11,6 +11,7 @@ from pathlib import Path
 from utils.validation import safe_filename
 
 from services.base import (
+    HTTPX,
     ParamSpec,
     PlannedCommand,
     ServiceModule,
@@ -21,21 +22,30 @@ from services.base import (
     required,
 )
 
-_DEFAULT_DNS_WORDLIST = "/usr/share/wordlists/dnsmap.txt"
+_DEFAULT_DNS_WORDLIST = "/usr/share/dnsenum/dns.txt"  # shipped with dnsenum
+
+
+def _amass_argv(domain: str) -> list[str]:
+    # Amass 5 stores what it finds in its own database instead of a file. Without
+    # -rigid it widens the scope on its own.
+    return ["amass", "enum", "-passive", "-d", domain, "-rigid"]
 
 
 def _amass(params: dict, results_dir: Path) -> list[PlannedCommand]:
-    domain = required(params, "domain")
-    safe = safe_filename(domain)
-    return [PlannedCommand(["amass", "enum", "-passive", "-d", domain,
-                            "-o", str(results_dir / f"amass_{safe}.txt")])]
+    return [PlannedCommand(_amass_argv(required(params, "domain")))]
 
 
-def _amass_intel(params: dict, results_dir: Path) -> list[PlannedCommand]:
-    domain = required(params, "domain")
-    safe = safe_filename(domain)
-    return [PlannedCommand(["amass", "intel", "-d", domain,
-                            "-o", str(results_dir / f"amass_intel_{safe}.txt")])]
+def _amass_names(params: dict, results_dir: Path) -> list[PlannedCommand]:
+    return [PlannedCommand(["amass", "subs", "-names", "-nocolor", "-d", required(params, "domain")])]
+
+
+def _dnsenum(domain: str, wordlist: str, results_dir: Path) -> PlannedCommand:
+    # Not --enum: it queries whois and reverse DNS for whole network ranges, and
+    # its Google scraping aborts the run before the brute force when it fails.
+    # It also writes <domain>_ips.txt to its working directory.
+    return PlannedCommand(["dnsenum", "--noreverse", "--threads", "5", "--scrap", "0", "--pages", "0",
+                           "-f", wordlist, domain,
+                           "-o", str(results_dir / f"dnsenum_{safe_filename(domain)}.xml")], cwd=results_dir)
 
 
 def _assetfinder(params: dict, results_dir: Path) -> list[PlannedCommand]:
@@ -54,7 +64,7 @@ def _httpx(params: dict, results_dir: Path) -> list[PlannedCommand]:
         domain = required(params, "domain", "domain (or pass a subdomains file)")
         source_args = ["-u", domain]
         name = safe_filename(domain)
-    argv = ["httpx", *source_args, "-silent", "-title", "-status-code", "-content-length",
+    argv = [HTTPX, *source_args, "-silent", "-title", "-status-code", "-content-length",
             "-o", str(results_dir / f"httpx_{name}.txt")]
     return [PlannedCommand(argv)]
 
@@ -62,8 +72,7 @@ def _httpx(params: dict, results_dir: Path) -> list[PlannedCommand]:
 def _dns_enum(params: dict, results_dir: Path) -> list[PlannedCommand]:
     domain = required(params, "domain")
     wordlist = optional(params, "wordlist") or _DEFAULT_DNS_WORDLIST
-    return [PlannedCommand(["dnsenum", "--enum", "-f", wordlist, domain,
-                            "-o", str(results_dir / f"dnsenum_{safe_filename(domain)}.xml")])]
+    return [_dnsenum(domain, wordlist, results_dir)]
 
 
 def _dns_recon(params: dict, results_dir: Path) -> list[PlannedCommand]:
@@ -94,10 +103,10 @@ def _full_recon(params: dict, results_dir: Path) -> list[PlannedCommand]:
     domain = required(params, "domain")
     safe = safe_filename(domain)
     return [
-        PlannedCommand(["amass", "enum", "-passive", "-d", domain, "-o", str(results_dir / f"amass_{safe}.txt")]),
+        PlannedCommand(_amass_argv(domain)),
         PlannedCommand(["assetfinder", "--subs-only", domain]),
         PlannedCommand(["sublist3r", "-d", domain, "-o", str(results_dir / f"sublist3r_{safe}.txt")]),
-        PlannedCommand(["dnsenum", "--enum", domain, "-o", str(results_dir / f"dnsenum_{safe}.xml")]),
+        _dnsenum(domain, _DEFAULT_DNS_WORDLIST, results_dir),
         PlannedCommand(["gau", "--o", str(results_dir / f"gau_{safe}.txt"), domain]),
     ]
 
@@ -112,9 +121,9 @@ MODULE = ServiceModule(
     ),
 )
 MODULE.add(ToolAction("amass", "Amass subdomain enumeration (passive)", _amass, ("domain",), (), ("amass",)))
-MODULE.add(ToolAction("amass_intel", "Amass open-source intel gathering", _amass_intel, ("domain",), (), ("amass",)))
+MODULE.add(ToolAction("amass_names", "Amass: list the subdomains already found", _amass_names, ("domain",), (), ("amass",)))
 MODULE.add(ToolAction("assetfinder", "AssetFinder subdomain enumeration", _assetfinder, ("domain",), (), ("assetfinder",)))
-MODULE.add(ToolAction("httpx", "httpx HTTP probing (domain or urls_file)", _httpx, (), ("domain", "urls_file"), ("httpx",)))
+MODULE.add(ToolAction("httpx", "httpx HTTP probing (domain or urls_file)", _httpx, (), ("domain", "urls_file"), (HTTPX,)))
 MODULE.add(ToolAction("dns_enum", "dnsenum DNS enumeration", _dns_enum, ("domain",), ("wordlist",), ("dnsenum",)))
 MODULE.add(ToolAction("dns_recon", "dnsrecon DNS enumeration", _dns_recon, ("domain",), (), ("dnsrecon",)))
 for _name, (_summary, _builder) in _SINGLES.items():

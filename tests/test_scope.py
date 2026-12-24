@@ -121,10 +121,10 @@ class TargetTests(ScopeCase):
     def test_target_and_request_files(self):
         targets, request = self.root / "urls.txt", self.root / "request.txt"
         targets.write_text("lab.htb\nhttp://192.0.2.2/\n")
-        self.allowed("httpx", "-l", "urls.txt")
+        self.allowed("httpx-toolkit", "-l", "urls.txt")
         targets.write_text("lab.htb\n198.51.100.1\n")
-        self.blocked("httpx", "-l", "urls.txt")
-        self.blocked("httpx", "-l", "missing.txt", reason="missing")
+        self.blocked("httpx-toolkit", "-l", "urls.txt")
+        self.blocked("httpx-toolkit", "-l", "missing.txt", reason="missing")
         request.write_bytes(b"GET / HTTP/1.1\r\nHost: lab.htb:8080\r\n\r\n")
         self.allowed("sqlmap", "-r", str(request), "--batch")
         for content in ("GET / HTTP/1.1\nHost: example.com\n\n", "GET / HTTP/1.1\n\n",
@@ -137,6 +137,9 @@ class TargetTests(ScopeCase):
     def test_options_cannot_smuggle_targets(self):
         self.blocked("nmap", "192.0.2.1", "-iLtargets.txt", reason="does not cover")
         self.blocked("nmap", "-iL/tmp/targets", reason="does not cover")
+        # In current gobuster -d is a delay, so it must not count as the target.
+        self.blocked("gobuster", "dns", "-d", "lab.htb", "-w", "w", reason="does not cover")
+        self.allowed("gobuster", "dns", "--domain", "lab.htb", "-w", "w")
         self.allowed("sqlmap", "-u", "http://lab.htb/?id=1", "--batch", "-D", "lab database", "--dump-all", "--hostname")
         for option in ("--url=http://example.com", "--ur=http://example.com", "-uhttp://example.com", "-m", "--crawl=2"):
             with self.subTest(option=option):

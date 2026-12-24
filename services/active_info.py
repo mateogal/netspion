@@ -28,6 +28,8 @@ from services.base import (
 
 _NMAP_BASE = ["nmap", "-v", "--reason"]
 
+# Wildcards and categories also select scripts that crash services, guess
+# passwords or broadcast to hosts nobody authorized; those are left out.
 # action name -> (extra nmap args, output prefix, help summary)
 _SCANS = {
     "syn_port_scan": (["-sS"], "portScanSYN_", "Nmap SYN scan (stealth + fast)"),
@@ -36,10 +38,13 @@ _SCANS = {
     "aggressive_scan": (["-A"], "portScanAll_", "Nmap aggressive (-A) full scan"),
     "service_scan": (["-sV", "--version-intensity", "9"], "serviceScan_", "Nmap service/version detection (-sV)"),
     "os_detection": (["-O", "--osscan-guess"], "osDetect_", "Nmap OS detection (-O)"),
-    "vuln_scan": (["-sV", "--script", "vuln"], "vulnScan_", "Nmap vulnerability scripts (--script vuln)"),
-    "nse_all": (["-sV", "--script", "safe"], "nseSafe_", "Nmap all safe NSE scripts"),
+    "vuln_scan": (["-sV", "--script", "vuln and not dos"], "vulnScan_",
+                  "Nmap vulnerability scripts (vuln, without DoS)"),
+    "nse_all": (["-sV", "--script", "safe and not broadcast"], "nseSafe_",
+                "Nmap safe NSE scripts (without broadcast)"),
     "nse_smb": (["-sV", "--script", "smb-enum*"], "nseSMB_", "Nmap SMB-specific NSE scripts"),
-    "nse_http": (["-sV", "--script", "http-*"], "nseHTTP_", "Nmap HTTP-specific NSE scripts"),
+    "nse_http": (["-sV", "--script", "http-* and not (dos or brute)"], "nseHTTP_",
+                 "Nmap HTTP NSE scripts (without DoS or brute force)"),
 }
 
 

@@ -39,7 +39,7 @@ KALI_TOOLS = (
     "ffuf",
     "subfinder",
     "nuclei",
-    "httpx",
+    "httpx-toolkit",
     "katana",
     "wpscan",
     "whatweb",

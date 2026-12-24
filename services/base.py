@@ -21,6 +21,11 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 
+# ProjectDiscovery's httpx as Kali packages it; /usr/bin/httpx there is an
+# unrelated Python HTTP client.
+HTTPX = "httpx-toolkit"
+
+
 class ToolInputError(ValueError):
     """Parameters were missing or invalid; the message is safe to show a user."""
 

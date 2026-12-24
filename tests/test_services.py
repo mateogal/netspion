@@ -14,6 +14,7 @@ from pathlib import Path
 from services import REGISTRY
 from services.active_info import MODULE
 from services.base import ToolInputError
+from utils.run_task import redact_command
 from utils.validation import safe_filename
 
 ROOT = Path("/lab/results/Active-IG")
@@ -129,29 +130,42 @@ class OsintPlannerTests(unittest.TestCase):
     def test_amass_passive_argv(self):
         argv = self.mod().actions["amass"].plan({"domain": "lab.htb"}, ROOT)[0].argv
         self.assertEqual(argv[:5], ["amass", "enum", "-passive", "-d", "lab.htb"])
-        self.assertEqual(Path(argv[-1]).name, f"amass_{safe_filename('lab.htb')}.txt")
+        self.assertIn("-rigid", argv)  # otherwise Amass widens the scope
 
     def test_httpx_url_vs_file(self):
         url_argv = self.mod().actions["httpx"].plan({"domain": "lab.htb"}, ROOT)[0].argv
-        self.assertEqual(url_argv[:3], ["httpx", "-u", "lab.htb"])
+        self.assertEqual(url_argv[:3], ["httpx-toolkit", "-u", "lab.htb"])
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "subs.txt"
             source.touch()
             file_argv = self.mod().actions["httpx"].plan({"urls_file": str(source)}, ROOT)[0].argv
-            self.assertEqual(file_argv[:3], ["httpx", "-l", str(source)])
+            self.assertEqual(file_argv[:3], ["httpx-toolkit", "-l", str(source)])
 
     def test_httpx_missing_file_raises(self):
         with self.assertRaises(ToolInputError):
             self.mod().actions["httpx"].plan({"urls_file": "nope-missing.txt"}, ROOT)
 
     def test_dns_enum_defaults_wordlist(self):
-        argv = self.mod().actions["dns_enum"].plan({"domain": "lab.htb"}, ROOT)[0].argv
-        self.assertEqual(argv[argv.index("-f") + 1], "/usr/share/wordlists/dnsmap.txt")
+        command = self.mod().actions["dns_enum"].plan({"domain": "lab.htb"}, ROOT)[0]
+        argv = command.argv
+        self.assertEqual(command.cwd, ROOT)  # it writes <domain>_ips.txt there
+        self.assertEqual(argv[argv.index("-f") + 1], "/usr/share/dnsenum/dns.txt")
+        self.assertNotIn("--enum", argv)  # would query whole network ranges
+        self.assertNotIn("<redacted>", redact_command(argv))
 
     def test_full_recon_launches_five_tools(self):
         commands = self.mod().actions["full_recon"].plan({"domain": "lab.htb"}, ROOT)
         self.assertEqual([c.argv[0] for c in commands],
                          ["amass", "assetfinder", "sublist3r", "dnsenum", "gau"])
+
+
+class NmapScriptTests(unittest.TestCase):
+    def test_script_selections_leave_out_disruptive_categories(self):
+        from services.active_info import MODULE
+        for action, excluded in (("vuln_scan", "dos"), ("nse_http", "dos or brute"), ("nse_all", "broadcast")):
+            with self.subTest(action=action):
+                argv = MODULE.actions[action].plan({"network": "192.0.2.1"}, ROOT)[0].argv
+                self.assertRegex(argv[argv.index("--script") + 1], rf"and not \(?{excluded}\)?$")
 
 
 class WebPlannerTests(unittest.TestCase):
@@ -166,9 +180,10 @@ class WebPlannerTests(unittest.TestCase):
             "--data", body, "--output-dir=" + str(ROOT) + os.sep])
 
     def test_wpscan_cookie_is_optional(self):
-        self.assertNotIn("--cookie", self.argv("wpscan"))
+        self.assertNotIn("--cookie-string", self.argv("wpscan"))
         argv = self.argv("wpscan", cookies="s=1")
-        self.assertEqual(argv[argv.index("--cookie") + 1], "s=1")
+        self.assertEqual(redact_command(argv)[argv.index("--cookie-string") + 1], "<redacted>")
+        self.assertEqual(argv[argv.index("--cookie-string") + 1], "s=1")
 
     def test_wordlist_tools_require_wordlist(self):
         for action in ("find_url_directories", "fuzzing_url_params"):
