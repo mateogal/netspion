@@ -3,7 +3,7 @@
 # Netspion
 
 Plataforma local para hacer pruebas de penetración autorizadas con las herramientas de
-Kali Linux: organizas clientes y proyectos, lanzas las pruebas por fases desde el
+Kali, en Linux o Windows: organizas clientes y proyectos, lanzas las pruebas por fases desde el
 navegador y generas el informe para el cliente.
 
 *Local web panel and console to run authorized penetration tests with Kali Linux tools,
@@ -32,9 +32,10 @@ El proyecto sigue en desarrollo.
 El instalador comprueba el sistema, muestra qué falta y cuánto ocupa, lo instala tras tu
 confirmación y abre el panel. Si se corta, vuelve a ejecutarlo: continúa con lo que falte.
 
-### Kali Linux
+### Linux
 
-Con tu usuario, sin `sudo`; pedirá la contraseña cuando haga falta:
+Funciona en Kali, Debian 12, Ubuntu 22.04, Fedora, Arch, sus versiones posteriores y
+derivados como Linux Mint. Con tu usuario, sin `sudo`; pedirá la contraseña cuando haga falta:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/mateogal/netspion/master/install.sh
@@ -58,11 +59,14 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 
 ### Qué se instala
 
-| Kali | Windows | Contenido | Descarga aproximada |
+| Linux | Windows | Contenido | Descarga aproximada en Kali |
 | --- | --- | --- | --- |
 | sin opciones | sin opciones | Todo: panel, herramientas y BloodHound | 2,3 GB, más los datos de Amass (1,9 GB en disco) |
 | `--panel` | `-Panel` | Sin las herramientas de la consola | 1,2 GB, más los datos de Amass |
 | `--minimal` | `-Minimal` | Solo el panel | Muy poca |
+
+Fuera de Kali, las herramientas que tu distribución no ofrece se instalan de forma nativa
+desde la fuente oficial de cada proyecto, en una carpeta propia.
 
 Las demás opciones y dónde queda cada archivo están en la
 [guía de instalación](DOCS/install.md).
@@ -109,7 +113,7 @@ project use <ID>        aplica su alcance y guarda ahí los resultados
 help                    muestra los menús y comandos
 ```
 
-Los resultados quedan en `~/netspion`, dentro de Kali. Contienen datos de tus clientes:
+Los resultados quedan en `~/netspion` (en Windows, dentro de Kali). Contienen datos de tus clientes:
 guárdalos cifrados y no los subas a ningún repositorio.
 
 ## Documentación

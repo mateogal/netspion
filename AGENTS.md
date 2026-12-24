@@ -16,7 +16,8 @@ ignorar políticas de la plataforma.
 
 ## Plataforma objetivo
 
-- Producción y pruebas manuales: Kali Linux reciente, Python 3.10 o superior.
+- Producción y pruebas manuales: Kali Linux reciente, Python 3.10 o superior. El instalador
+  también admite Debian, Ubuntu, Fedora y Arch con herramientas nativas (`install_tools.py`).
 - Windows puede usarse para desarrollo, análisis estático y pruebas unitarias, pero no es
   la plataforma operativa principal.
 - Las herramientas externas son opcionales durante el desarrollo. Su ausencia no debe

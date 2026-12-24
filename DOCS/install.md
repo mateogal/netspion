@@ -4,7 +4,7 @@ El instalador comprueba el sistema, descarga lo que falta, lo configura y abre e
 panel. Puedes repetirlo cuando quieras: solo instala lo que falta y no toca los
 resultados.
 
-## Kali Linux (equipo o máquina virtual)
+## Linux (equipo o máquina virtual)
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/mateogal/netspion/master/install.sh
@@ -12,6 +12,45 @@ bash install.sh
 ```
 
 Ejecútalo con tu usuario, sin `sudo`: pide la contraseña solo para instalar paquetes.
+
+| Sistema | Comprobado con una instalación completa |
+| --- | --- |
+| Kali | Sí |
+| Debian | 12 y 13 |
+| Ubuntu | 22.04, 24.04 y 26.04 |
+| Fedora | Última versión |
+| Arch | Actual |
+| Derivados (Mint, Pop!_OS, Parrot, Manjaro…) | Se aceptan, sin comprobar uno a uno |
+
+Red Hat, Rocky, Alma y openSUSE no son compatibles. En Arch, actualiza antes el sistema
+con `sudo pacman -Syu`; el instalador no lo hace por ti.
+
+### Fuera de Kali
+
+Kali empaqueta todas las herramientas; las demás distribuciones, solo una parte. El
+instalador usa los paquetes de tu sistema y trae el resto de su fuente oficial, sin
+contenedores ni repositorios de Kali, que podrían dañar tu sistema:
+
+| Origen | Herramientas |
+| --- | --- |
+| Versión publicada en GitHub, comprobando su SHA-256 | Nuclei, httpx, Katana, Subfinder, ffuf, Gobuster, Amass, gau, Gitleaks, Findomain, Assetfinder |
+| Python, cada una en su entorno | theHarvester, dnsrecon, wafw00f, Sublist3r, sqlmap, Impacket, NetExec, Certipy, BloodHound CE (recolector), enum4linux-ng, ldapdomaindump, Crowbar, hashID |
+| Repositorio de cada proyecto | Commix, Responder, enum4linux, lbd, SearchSploit, hash-identifier, SecLists |
+| RubyGems | WPScan |
+| Repositorio firmado de Rapid7 | Metasploit (en Arch, el paquete de la distribución) |
+
+Todo queda en `~/.local/share/netspion/tools`, salvo Metasploit. `netspion update` también
+las actualiza, y al desinstalar se borran. Diferencias con Kali:
+
+- **BloodHound** solo lo publica su fabricante como contenedor, así que su interfaz usa las
+  imágenes oficiales con Docker, si ya lo tienes, o con Podman. La contraseña inicial es
+  aleatoria y aparece al abrirlo. El resto de herramientas es nativo.
+- `crackmapexec` ejecuta NetExec, su continuación: el original ya no se mantiene.
+- John the Ripper es la versión de tu distribución; la de Debian y Ubuntu admite menos
+  formatos de *hash*.
+- WPScan es la versión 3.8 en sistemas con un Ruby anterior a 3.3 (Debian 12, Ubuntu 22.04
+  y 24.04).
+- En ARM no hay versión oficial de Assetfinder.
 
 ## Windows 10 (2004 o posterior) y 11
 
@@ -44,7 +83,7 @@ y `--check` (solo mira). En Windows: `-NoBloodHound`, `-NoAmassData`, `-Yes`, `-
 `-Check`. La elección se recuerda; `--full` / `-Full` vuelve a la instalación completa.
 
 Antes de instalar paquetes muestra la lista y el tamaño, y pide confirmación. Todo viene
-de los repositorios de Kali, de PyPI, de este repositorio y de los sitios oficiales de
+de los repositorios de tu sistema, de PyPI, de este repositorio y de los sitios oficiales de
 cada herramienta. waybackurls no tiene paquete en Kali; gau consulta la misma fuente.
 
 ## Usarlo después
@@ -65,7 +104,7 @@ En Windows, `install.ps1 -Uninstall` quita también los accesos directos.
 Ábrelo con el acceso directo **BloodHound (Netspion)** o con `netspion bloodhound`. La
 primera vez tarda unos minutos y pide la contraseña de tu usuario de Kali, porque arranca
 servicios. Entra en `http://127.0.0.1:8080` con `admin` / `admin` y elige una contraseña
-nueva. Solo responde en tu equipo.
+nueva. Solo responde en tu equipo. Fuera de Kali, usa la contraseña que muestra la ventana.
 
 El recolector de la consola, `bloodhound` en `ad_hacking`, genera un ZIP en el formato de
 esta versión. En BloodHound, cárgalo desde la sección de subida de archivos. Desde Windows
@@ -74,7 +113,9 @@ lo encuentras en `\\wsl.localhost\kali-linux`, dentro de la carpeta de resultado
 - Deja abierta la ventana mientras lo uses. Si la cerraste en Linux, usa
   `netspion bloodhound stop`.
 - Usa el puerto 8080, el mismo que Burp Suite: cierra uno o cambia el puerto de Burp.
-- Desinstalar Netspion no borra BloodHound ni sus datos.
+- Desinstalar Netspion no borra BloodHound ni sus datos. Fuera de Kali, para borrarlos:
+  `docker volume rm netspion-bh-graph netspion-bh-db`, o lo mismo con `podman`. Haz esto
+  también si pierdes la contraseña o el archivo `~/.local/share/netspion/bloodhound.env`.
 
 ## Módulo de Active Directory para PowerShell
 
@@ -100,13 +141,18 @@ En el equipo de un cliente, hazlo solo con su permiso y quítalo al terminar.
   edita `~/.config/netspion/env`.
 - Código: `~/.local/share/netspion/app`, o la carpeta desde la que ejecutaste
   `install.sh` si es una copia completa del repositorio.
-- Python: entorno propio en `~/.local/share/netspion/venv`. No cambia el de Kali.
+- Python: entorno propio en `~/.local/share/netspion/venv`. No cambia el del sistema.
+- Herramientas que no ofrece tu distribución: `~/.local/share/netspion/tools`.
 
 El instalador no copia clientes ni proyectos de otro equipo. Para llevarlos, copia
 `~/netspion` por un medio cifrado: contiene datos de tus clientes.
 
 ## Mantenimiento
 
-`.github/workflows/installer.yml` hace la instalación completa en un Kali vacío y en Windows
-con WSL, y abre BloodHound allí, cada vez que cambia el instalador. Al añadir una herramienta al panel,
-inclúyela en `PANEL_TOOLS` de `install.sh`; una prueba lo comprueba.
+`.github/workflows/installer.yml` hace la instalación completa en Kali, Debian, Ubuntu, Fedora
+y Arch vacíos y en Windows con WSL, arranca cada herramienta (`tests/tools_start.sh`) y abre
+BloodHound, cada vez que cambia el instalador. Al añadir una herramienta, inclúyela en
+`PANEL_TOOLS` o `CLI_TOOLS` de `install.sh` y, para los demás Linux, en las listas `APT_`,
+`DNF_` y `PACMAN_` o en `NATIVE_` e `install_tools.py`; una prueba lo comprueba. Findomain y
+Assetfinder no publican sumas: su versión está fijada en `install_tools.py` y hay que
+subirla a mano.

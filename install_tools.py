@@ -171,10 +171,13 @@ class Installer:
         return folder
 
     def environment(self, name: str, version: str, packages: list[str]) -> Path:
-        """An own Python environment, with the version of Python that the tool asks for."""
+        """An own Python environment, with the version of Python that the tool asks for.
+
+        Never the one of the system: without its headers some packages do not build.
+        """
         uv, folder = self.root / "uv" / "bin" / "uv", self.root / "python" / name
         settings = {"UV_PYTHON_INSTALL_DIR": str(self.root / "pythons"), "UV_CACHE_DIR": str(self.root / "cache"),
-                    "UV_PYTHON_PREFERENCE": "managed", "UV_NO_CONFIG": "1", "UV_LINK_MODE": "copy"}
+                    "UV_PYTHON_PREFERENCE": "only-managed", "UV_NO_CONFIG": "1", "UV_LINK_MODE": "copy"}
         self.run(uv, "venv", "-q", "--clear", "--python", version, folder, **settings)
         self.run(uv, "pip", "install", "-q", "--python", folder / "bin" / "python", *packages, **settings)
         return folder / "bin"

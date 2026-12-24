@@ -23,6 +23,7 @@ reimplementan escáneres ni se ejecutan herramientas ofensivas durante los tests
 | utils/cves.py | Vulnerabilidades publicadas (NVD, CISA, EPSS), caché y pruebas disponibles |
 | utils/evidence.py | Lectura acotada y segura de logs para informes y panel |
 | install.sh, install.ps1 | Instalación explícita del operador; el código Python nunca instala nada |
+| install.sh, install.ps1, install_tools.py | Instaladores: Linux, Windows con WSL y herramientas que la distribución no ofrece |
 | dashboard/ | Panel web local, solo biblioteca estándar; ver [panel](dashboard.md) |
 | services/phases.py | Fases del pentest y perfiles de intensidad: solo datos sobre las acciones |
 | dashboard/static/ | Interfaz sin dependencias: ui.js (piezas comunes), browse.js (clientes y búsqueda), cves.js (vulnerabilidades publicadas), app.js (un proyecto) |

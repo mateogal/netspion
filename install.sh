@@ -18,7 +18,7 @@ BIN=$HOME/.local/bin/netspion
 MENU=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 VENV=$DATA/venv
 TOOLS=$DATA/tools
-PATH=$TOOLS/bin:$PATH
+PATH=$TOOLS/bin:$PATH:/usr/bin/vendor_perl # aquí deja Arch cpanm
 AMASS_DATA=/var/lib/libpostal
 
 # comando:paquete de Kali. waybackurls no tiene paquete; gau consulta la misma fuente.
@@ -36,7 +36,7 @@ CLI_TOOLS="sqlmap:sqlmap msfconsole:metasploit-framework searchsploit:exploitdb
   wget:wget"
 
 # Fuera de Kali: lo que ofrece cada distribución («=paquete» no trae comando)...
-APT_PANEL="nmap:nmap dig:bind9-dnsutils nslookup:bind9-dnsutils whois:whois dnsenum:dnsenum whatweb:whatweb
+APT_PANEL="nmap:nmap dig:bind9-dnsutils nslookup:bind9-dnsutils whois:whois dnsenum:dnsenum
   smbclient:smbclient nmblookup:samba-common-bin perl:perl ruby:ruby gcc:build-essential make:build-essential
   =ruby-dev =zlib1g-dev =libffi-dev =ca-certificates"
 APT_CLI="hashcat:hashcat john:john hydra:hydra aircrack-ng:aircrack-ng hostapd:hostapd dnsmasq:dnsmasq-base
@@ -136,6 +136,9 @@ check_system() {
   if is_wsl && ! uname -r | grep -q WSL2; then warn "WSL 1 no permite algunos escaneos de Nmap. En Windows: wsl --set-version ${WSL_DISTRO_NAME:-kali-linux} 2"; fi
 }
 
+# El paquete whatweb de Ubuntu 26.04 se instala pero no arranca.
+works() { have "$1" && { [ "$1" != whatweb ] || whatweb --version >/dev/null 2>&1 </dev/null; }; }
+
 package_installed() {
   case $FAMILY in
     kali|apt) dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed' ;;
@@ -174,7 +177,7 @@ find_missing() {
   if [ "$FAMILY" = kali ]; then [ -d /usr/share/seclists ] || MISSING+=(seclists); return 0; fi
   for name in $NATIVE_PANEL $([ "$PROFILE" != full ] || echo "$NATIVE_CLI"); do
     # Lo que ofrece la distribución ya está en la otra lista.
-    [[ " $(echo $tools) " == *" $name:"* ]] || have "$name" || NATIVE+=("$name")
+    [[ " $(echo $tools) " == *" $name:"* ]] || works "$name" || NATIVE+=("$name")
   done
   [ -d /usr/share/seclists ] || [ -d "$TOOLS/src/seclists" ] || NATIVE+=(seclists)
   if [ "$PROFILE" = full ] && [ "$FAMILY" != pacman ] && ! have msfconsole; then NATIVE+=(metasploit); fi
@@ -340,7 +343,7 @@ install_data() {
     timeout 900 nuclei -update-templates >/dev/null 2>&1 </dev/null
     if templates_dir >/dev/null; then ok "Plantillas de Nuclei"; else warn "No se descargaron las plantillas de Nuclei. Prueba: nuclei -update-templates"; fi
   fi
-  if ! needs_amass_data; then [ "$AMASS" = 0 ] || ok "Datos de Amass"
+  if ! needs_amass_data; then [ "$FAMILY" != kali ] || [ "$AMASS" = 0 ] || ok "Datos de Amass"
   elif have libpostal_data; then
     if confirm "¿Descargar los datos que necesita Amass? Ocupan 1,9 GB."; then
       as_root mkdir -p $AMASS_DATA
