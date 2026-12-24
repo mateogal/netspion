@@ -1,17 +1,21 @@
-"""OSINT module — enhanced reconnaissance with Amass, AssetFinder, httpx, etc."""
+"""OSINT module — thin cmd2 adapter over ``services.osint``.
+
+Recon tool launches delegate to the service layer; the browser shortcuts stay
+here as UI-only actions.
+"""
 
 from __future__ import annotations
 
 import platform
 import webbrowser
 
+import cmd2
 from cmd2 import with_default_category
 
-import utils.run_task as rt
 import utils.string_format as sf
+from services.osint import MODULE
+from services.base import ToolInputError
 from utils.base_shell import BaseShell
-from utils.check_var import check_vars
-from utils.validation import safe_filename
 
 PLATFORM_SYSTEM = platform.system()
 
@@ -26,96 +30,61 @@ class OsintShell(BaseShell):
         self.add_settable(cmd2.Settable("domain", str, "Target domain", self))
         self.add_settable(cmd2.Settable("wordlist", str, "Wordlist path", self, completer=BaseShell.path_complete))
         self.add_settable(cmd2.Settable("threads", str, "Thread count (default 10)", self))
-        os.makedirs(self.resultsPath, exist_ok=True)
         self.do_help("-v")
+
+    def _dispatch(self, action_name: str, **extra) -> None:
+        params = {"domain": getattr(self, "domain", ""), "wordlist": getattr(self, "wordlist", ""), **extra}
+        try:
+            commands = MODULE.actions[action_name].plan(params, self.results_dir)
+        except ToolInputError as exc:
+            self.perror(str(exc))
+            return
+        for command in commands:
+            self.run(command.argv, command.save_path, cwd=command.cwd)
 
     def do_amass(self, arg):
         "Amass subdomain enumeration (passive + active)"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            rt.runBackground([
-                "amass", "enum", "-passive", "-d", self.domain,
-                "-o", self.resultsPath + f"amass_{safe_filename(self.domain)}.txt",
-            ])
+        self._dispatch("amass")
 
     def do_amass_intel(self, arg):
         "Amass open-source intel gathering"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            rt.runBackground([
-                "amass", "intel", "-d", self.domain,
-                "-o", self.resultsPath + f"amass_intel_{safe_filename(self.domain)}.txt",
-            ])
+        self._dispatch("amass_intel")
 
     def do_assetfinder(self, arg):
         "AssetFinder subdomain enumeration"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            rt.runBackground([
-                "assetfinder", "--subs-only", self.domain,
-            ], self.resultsPath)
+        self._dispatch("assetfinder")
 
     def do_httpx(self, arg):
-        "httpx HTTP probing (pipe from subdomain list)"
-        path = str(arg).strip()
-        target = path if path else self.domain
-        if not target:
-            print("Usage: httpx <subdomains_file> or set domain")
-            return
-        rt.runBackground([
-            "httpx", "-silent", "-title", "-status-code", "-content-length",
-            "-o", self.resultsPath + f"httpx_{safe_filename(target)}.txt",
-        ], self.resultsPath)
+        "httpx HTTP probing: httpx [subdomains_file], or set domain"
+        self._dispatch("httpx", urls_file=str(arg).strip())
 
     def do_dns_enum(self, arg):
         "dnsenum DNS enumeration"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            rt.runBackground([
-                "dnsenum", "--enum", "-f", self.wordlist if self.wordlist else "/usr/share/wordlists/dnsmap.txt",
-                self.domain, "-o", self.resultsPath + f"dnsenum_{safe_filename(self.domain)}.xml",
-            ])
+        self._dispatch("dns_enum")
 
     def do_dns_recon(self, arg):
         "dnsrecon DNS enumeration"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            rt.runBackground([
-                "dnsrecon", "-d", self.domain, "-t", "std",
-                "--csv", self.resultsPath + f"dnsrecon_{safe_filename(self.domain)}.csv",
-            ])
+        self._dispatch("dns_recon")
 
     def do_sublist3r(self, arg):
         "Sublist3r subdomain enumeration"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            rt.runBackground([
-                "sublist3r", "-d", self.domain,
-                "-o", self.resultsPath + f"sublist3r_{safe_filename(self.domain)}.txt",
-            ])
+        self._dispatch("sublist3r")
 
     def do_findomain(self, arg):
         "Findomain subdomain enumeration"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            rt.runBackground([
-                "findomain", "-t", self.domain,
-                "-o", self.resultsPath + f"findomain_{safe_filename(self.domain)}.txt",
-            ])
+        self._dispatch("findomain")
 
     def do_enum4linux(self, arg):
         "enum4linux SMB/CIFS enumeration"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            rt.runBackground([
-                "enum4linux", "-a", self.domain,
-            ], self.resultsPath)
+        self._dispatch("enum4linux")
 
     def do_gau(self, arg):
         "GAU — Get All URLs from Wayback/etc"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            rt.runBackground([
-                "gau", "--o", self.resultsPath + f"gau_{safe_filename(self.domain)}.txt", self.domain,
-            ])
+        self._dispatch("gau")
 
     def do_waybackurls(self, arg):
         "Wayback Machine URL extractor"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            rt.runBackground([
-                "waybackurls", self.domain,
-            ], self.resultsPath)
+        self._dispatch("waybackurls")
 
     def do_shodan(self, arg):
         "Open Shodan.io"
@@ -130,16 +99,13 @@ class OsintShell(BaseShell):
         webbrowser.open("https://dehashed.com", new=2)
 
     def do_full_recon(self, arg):
-        "Run full recon suite: amass + assetfinder + sublist3r + dnsenum + httpx"
-        if check_vars([{"name": "domain", "value": self.domain}]):
-            domain_safe = safe_filename(self.domain)
-            print(sf.info("Starting full reconnaissance suite..."))
-            rt.runBackground(["amass", "enum", "-passive", "-d", self.domain, "-o", f"{self.resultsPath}amass_{domain_safe}.txt"])
-            rt.runBackground(["assetfinder", "--subs-only", self.domain], self.resultsPath)
-            rt.runBackground(["sublist3r", "-d", self.domain, "-o", f"{self.resultsPath}sublist3r_{domain_safe}.txt"])
-            rt.runBackground(["dnsenum", "--enum", self.domain, "-o", f"{self.resultsPath}dnsenum_{domain_safe}.xml"])
-            rt.runBackground(["gau", "--o", f"{self.resultsPath}gau_{domain_safe}.txt", self.domain])
-            print(sf.success("Reconnaissance tasks launched. Use check_processes to monitor."))
+        "Run amass, assetfinder, sublist3r, dnsenum and gau for the configured domain"
+        if not self.domain:
+            self.perror("Required parameter is empty: domain")
+            return
+        print(sf.info("Starting full reconnaissance suite..."))
+        self._dispatch("full_recon")
+        print(sf.success("Reconnaissance tasks launched. Use check_processes to monitor."))
 
 
 def main():

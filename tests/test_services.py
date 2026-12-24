@@ -7,6 +7,7 @@ external security tool is launched; planners only build argv lists.
 from __future__ import annotations
 
 import os
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -118,6 +119,39 @@ class PassiveInfoPlannerTests(unittest.TestCase):
         argv = PI.actions["theharvester"].plan({"domain": "lab.htb", "limit": "500"}, ROOT)[0].argv
         self.assertEqual(argv[:5], ["theHarvester", "-d", "lab.htb", "-l", "500"])
         self.assertEqual(argv[-2:], ["-b", "all"])
+
+
+class OsintPlannerTests(unittest.TestCase):
+    def mod(self):
+        from services.osint import MODULE as OS
+        return OS
+
+    def test_amass_passive_argv(self):
+        argv = self.mod().actions["amass"].plan({"domain": "lab.htb"}, ROOT)[0].argv
+        self.assertEqual(argv[:5], ["amass", "enum", "-passive", "-d", "lab.htb"])
+        self.assertEqual(Path(argv[-1]).name, f"amass_{safe_filename('lab.htb')}.txt")
+
+    def test_httpx_url_vs_file(self):
+        url_argv = self.mod().actions["httpx"].plan({"domain": "lab.htb"}, ROOT)[0].argv
+        self.assertEqual(url_argv[:3], ["httpx", "-u", "lab.htb"])
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "subs.txt"
+            source.touch()
+            file_argv = self.mod().actions["httpx"].plan({"urls_file": str(source)}, ROOT)[0].argv
+            self.assertEqual(file_argv[:3], ["httpx", "-l", str(source)])
+
+    def test_httpx_missing_file_raises(self):
+        with self.assertRaises(ToolInputError):
+            self.mod().actions["httpx"].plan({"urls_file": "nope-missing.txt"}, ROOT)
+
+    def test_dns_enum_defaults_wordlist(self):
+        argv = self.mod().actions["dns_enum"].plan({"domain": "lab.htb"}, ROOT)[0].argv
+        self.assertEqual(argv[argv.index("-f") + 1], "/usr/share/wordlists/dnsmap.txt")
+
+    def test_full_recon_launches_five_tools(self):
+        commands = self.mod().actions["full_recon"].plan({"domain": "lab.htb"}, ROOT)
+        self.assertEqual([c.argv[0] for c in commands],
+                         ["amass", "assetfinder", "sublist3r", "dnsenum", "gau"])
 
 
 if __name__ == "__main__":

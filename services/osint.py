@@ -1,0 +1,124 @@
+"""OSINT reconnaissance planners (amass, assetfinder, httpx, dns*, gau, ...).
+
+Browser shortcuts (Shodan, Censys, DeHashed) remain UI actions in the shell.
+"""
+
+from __future__ import annotations
+
+from functools import partial
+from pathlib import Path
+
+from utils.validation import safe_filename
+
+from services.base import (
+    ParamSpec,
+    PlannedCommand,
+    ServiceModule,
+    ToolAction,
+    ToolInputError,
+    optional,
+    register_module,
+    required,
+)
+
+_DEFAULT_DNS_WORDLIST = "/usr/share/wordlists/dnsmap.txt"
+
+
+def _amass(params: dict, results_dir: Path) -> list[PlannedCommand]:
+    domain = required(params, "domain")
+    safe = safe_filename(domain)
+    return [PlannedCommand(["amass", "enum", "-passive", "-d", domain,
+                            "-o", str(results_dir / f"amass_{safe}.txt")])]
+
+
+def _amass_intel(params: dict, results_dir: Path) -> list[PlannedCommand]:
+    domain = required(params, "domain")
+    safe = safe_filename(domain)
+    return [PlannedCommand(["amass", "intel", "-d", domain,
+                            "-o", str(results_dir / f"amass_intel_{safe}.txt")])]
+
+
+def _assetfinder(params: dict, results_dir: Path) -> list[PlannedCommand]:
+    return [PlannedCommand(["assetfinder", "--subs-only", required(params, "domain")])]
+
+
+def _httpx(params: dict, results_dir: Path) -> list[PlannedCommand]:
+    urls_file = optional(params, "urls_file")
+    if urls_file:
+        source = Path(urls_file).expanduser()
+        if not source.is_file():
+            raise ToolInputError(f"Subdomains file not found: {source}")
+        source_args = ["-l", str(source)]
+        name = safe_filename(urls_file)
+    else:
+        domain = required(params, "domain", "domain (or pass a subdomains file)")
+        source_args = ["-u", domain]
+        name = safe_filename(domain)
+    argv = ["httpx", *source_args, "-silent", "-title", "-status-code", "-content-length",
+            "-o", str(results_dir / f"httpx_{name}.txt")]
+    return [PlannedCommand(argv)]
+
+
+def _dns_enum(params: dict, results_dir: Path) -> list[PlannedCommand]:
+    domain = required(params, "domain")
+    wordlist = optional(params, "wordlist") or _DEFAULT_DNS_WORDLIST
+    return [PlannedCommand(["dnsenum", "--enum", "-f", wordlist, domain,
+                            "-o", str(results_dir / f"dnsenum_{safe_filename(domain)}.xml")])]
+
+
+def _dns_recon(params: dict, results_dir: Path) -> list[PlannedCommand]:
+    domain = required(params, "domain")
+    return [PlannedCommand(["dnsrecon", "-d", domain, "-t", "std",
+                            "--csv", str(results_dir / f"dnsrecon_{safe_filename(domain)}.csv")])]
+
+
+def _single(params: dict, results_dir: Path, *, builder) -> list[PlannedCommand]:
+    return [PlannedCommand(builder(required(params, "domain"), results_dir))]
+
+
+_SINGLES = {
+    "sublist3r": ("Sublist3r subdomain enumeration",
+                  lambda d, r: ["sublist3r", "-d", d, "-o", str(r / f"sublist3r_{safe_filename(d)}.txt")]),
+    "findomain": ("Findomain subdomain enumeration",
+                  lambda d, r: ["findomain", "-t", d, "-o", str(r / f"findomain_{safe_filename(d)}.txt")]),
+    "enum4linux": ("enum4linux SMB/CIFS enumeration",
+                   lambda d, r: ["enum4linux", "-a", d]),
+    "gau": ("GAU — Get All URLs from Wayback/etc",
+            lambda d, r: ["gau", "--o", str(r / f"gau_{safe_filename(d)}.txt"), d]),
+    "waybackurls": ("Wayback Machine URL extractor",
+                    lambda d, r: ["waybackurls", d]),
+}
+
+
+def _full_recon(params: dict, results_dir: Path) -> list[PlannedCommand]:
+    domain = required(params, "domain")
+    safe = safe_filename(domain)
+    return [
+        PlannedCommand(["amass", "enum", "-passive", "-d", domain, "-o", str(results_dir / f"amass_{safe}.txt")]),
+        PlannedCommand(["assetfinder", "--subs-only", domain]),
+        PlannedCommand(["sublist3r", "-d", domain, "-o", str(results_dir / f"sublist3r_{safe}.txt")]),
+        PlannedCommand(["dnsenum", "--enum", domain, "-o", str(results_dir / f"dnsenum_{safe}.xml")]),
+        PlannedCommand(["gau", "--o", str(results_dir / f"gau_{safe}.txt"), domain]),
+    ]
+
+
+MODULE = ServiceModule(
+    name="osint",
+    title="Advanced OSINT & Reconnaissance",
+    params=(
+        ParamSpec("domain", "Target domain", required=True),
+        ParamSpec("urls_file", "Subdomains/URLs file for httpx", kind="path"),
+        ParamSpec("wordlist", "Wordlist path (dnsenum)", kind="path"),
+    ),
+)
+MODULE.add(ToolAction("amass", "Amass subdomain enumeration (passive)", _amass))
+MODULE.add(ToolAction("amass_intel", "Amass open-source intel gathering", _amass_intel))
+MODULE.add(ToolAction("assetfinder", "AssetFinder subdomain enumeration", _assetfinder))
+MODULE.add(ToolAction("httpx", "httpx HTTP probing (domain or urls_file)", _httpx))
+MODULE.add(ToolAction("dns_enum", "dnsenum DNS enumeration", _dns_enum))
+MODULE.add(ToolAction("dns_recon", "dnsrecon DNS enumeration", _dns_recon))
+for _name, (_summary, _builder) in _SINGLES.items():
+    MODULE.add(ToolAction(_name, _summary, partial(_single, builder=_builder)))
+MODULE.add(ToolAction("full_recon", "Run amass, assetfinder, sublist3r, dnsenum and gau", _full_recon))
+
+register_module(MODULE)
