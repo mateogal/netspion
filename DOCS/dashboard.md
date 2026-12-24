@@ -5,7 +5,10 @@ alcance, las ejecuciones, los hallazgos y el informe de un cliente.
 
 ## Abrirlo
 
-En Kali solo hace falta PyYAML (`sudo apt install python3-yaml`):
+Con el [instalador](install.md), escribe `netspion`: abre el navegador y guarda los
+resultados en `~/netspion`.
+
+A mano, en Kali solo hace falta PyYAML (`sudo apt install python3-yaml`):
 
 ```bash
 export NETSPION_RESULTS_DIR="$HOME/netspion"
@@ -13,7 +16,8 @@ python3 -m dashboard
 ```
 
 Abre la dirección que aparece en la terminal; incluye un token nuevo en cada inicio.
-Con WSL funciona también desde el navegador de Windows. `--port` cambia el puerto.
+Con WSL funciona también desde el navegador de Windows. `--port` cambia el puerto y `--open`
+abre el navegador.
 Define siempre `NETSPION_RESULTS_DIR` en una carpeta permanente: el valor por
 defecto está en `/tmp` y puede borrarse al reiniciar.
 

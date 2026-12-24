@@ -21,6 +21,7 @@ reimplementan escáneres ni se ejecutan herramientas ofensivas durante los tests
 | utils/init.py | Diagnóstico no destructivo, sin instalaciones al importar |
 | utils/projects.py | Proyectos de cliente: alcance, tareas, evidencias y hallazgos |
 | utils/evidence.py | Lectura acotada y segura de logs para informes y panel |
+| install.sh, install.ps1 | Instalación explícita del operador; el código Python nunca instala nada |
 | dashboard/ | Panel web local, solo biblioteca estándar; ver [panel](dashboard.md) |
 | services/phases.py | Fases del pentest y perfiles de intensidad: solo datos sobre las acciones |
 | dashboard/static/ | Interfaz sin dependencias: ui.js (piezas comunes), browse.js (clientes y búsqueda), app.js (un proyecto) |

@@ -14,13 +14,16 @@ from __future__ import annotations
 import argparse
 import hmac
 import json
+import os
 import re
 import secrets
 import shlex
 import shutil
 import sys
 import tempfile
+import threading
 import time
+import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from functools import lru_cache
@@ -34,6 +37,7 @@ from services import REGISTRY, ToolInputError
 from services.phases import PHASES, PROFILES
 from utils import evidence, projects, run_task as rt
 from utils.scope import enforce
+from utils.storage import atomic_write, private_directory
 
 STATIC = Path(__file__).with_name("static")
 _FILES = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
@@ -437,10 +441,34 @@ class Dashboard(ThreadingHTTPServer):
         return f"http://127.0.0.1:{self.port}/#token={self.token}"
 
 
+def open_browser(server: Dashboard) -> Path | None:
+    """Show the panel in the desktop browser, or do nothing without a desktop.
+
+    On Linux other users can read the arguments of any process, so the address
+    and its token travel in a private file, which is returned to be deleted.
+    """
+    if os.environ.get("WSL_DISTRO_NAME"):
+        # Every argument stays with this Windows user; rundll32 is always there.
+        command = ["/mnt/c/Windows/System32/rundll32.exe", "url.dll,FileProtocolHandler", "%s"]
+        browser, address, page = webbrowser.GenericBrowser(command), server.url, None
+    elif os.name == "nt":
+        browser, address, page = webbrowser, server.url, None
+    elif os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        page = private_directory(rt.get_results_root()) / f"panel-{server.port}.html"
+        atomic_write(page, f'<!DOCTYPE html><meta http-equiv="refresh" content="0;url={server.url}">')
+        browser, address = webbrowser, page.absolute().as_uri()
+    else:
+        return None
+    threading.Thread(target=browser.open, args=(address,), daemon=True).start()
+    return page
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m dashboard", description="Panel local de Netspion")
     parser.add_argument("--port", type=int, default=8765)
-    port = parser.parse_args().port
+    parser.add_argument("--open", action="store_true", help="abre el navegador")
+    arguments = parser.parse_args()
+    port, page = arguments.port, None
     try:
         server = Dashboard(port)
     except (OSError, OverflowError) as exc:
@@ -448,8 +476,12 @@ def main() -> None:
     print(f"Panel de Netspion: {server.url}\nResultados: {rt.get_results_root()}\nCtrl+C para salir; "
           "las tareas en curso siguen ejecutándose.", flush=True)
     try:
+        if arguments.open:
+            page = open_browser(server)
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         server.server_close()
+        if page:
+            page.unlink(missing_ok=True)

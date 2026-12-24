@@ -3,6 +3,17 @@
 > Development agents and contributors should read [AGENTS.md](AGENTS.md) and
 > [DOCS/agent-context.md](DOCS/agent-context.md) before changing the project.
 
+## Instalación
+
+En Kali Linux:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/mateogal/netspion/master/install.sh
+bash install.sh
+```
+
+En Windows, con WSL, y para el resto de opciones: [instalación](DOCS/install.md).
+
 ## Uso y documentación
 
 Netspion está orientado a Kali Linux, CTF y laboratorios autorizados de Hack The Box.
@@ -13,8 +24,8 @@ Consulta [flujo de uso](DOCS/workflow.md), [arquitectura](DOCS/architecture.md),
 
 Las tareas admiten `exec_mode background` o `exec_mode terminal` (Kali/Linux), logs
 separados, estado persistente y parada con `end_process <TASK_ID>`. Configura
-`NETSPION_RESULTS_DIR` antes de iniciar. Las herramientas externas se instalan por
-separado; las pruebas usan Python inocuo y mocks: `python -m unittest discover -s tests -v`.
+`NETSPION_RESULTS_DIR` antes de iniciar. Las herramientas externas las instala
+`install.sh`; las pruebas usan Python inocuo y mocks: `python -m unittest discover -s tests -v`.
 
 ![Banner](banner.gif)  
 **Netspion** is a tool with useful pre-defined techniques for ethical hacking, it recopiles and adapt various of the most famous applications for hacking and pen-testing.
@@ -32,7 +43,7 @@ Techniques included:
 
 > [!IMPORTANT]
 > **Python 3.10+ required**  
-> You must install all the requirements to run the scripts without errors.  
+> The installer above sets up everything. By hand, install all the requirements:
 ``` pip install -r requirements.txt ```  
 
 > [!IMPORTANT]

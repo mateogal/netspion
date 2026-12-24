@@ -1,0 +1,63 @@
+name: Real installation on a clean system
+
+# Downloads several GB, so it runs only when the installation itself changes.
+on:
+  push:
+    paths: [install.sh, install.ps1, requirements.txt, .github/workflows/installer.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kali:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: kalilinux/kali-rolling
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create an ordinary user, as on a new computer
+        run: |
+          apt-get update -q && apt-get install -y -q sudo ca-certificates
+          useradd -m -s /bin/bash ana
+          echo 'ana ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/ana
+          install -m 755 install.sh /tmp/install.sh
+      - name: Install
+        run: su - ana -c 'bash /tmp/install.sh --yes --no-start'
+      - name: Everything is in place and a second run changes nothing
+        run: |
+          su - ana -c 'netspion check'
+          su - ana -c 'bash /tmp/install.sh --yes --no-start' | tee /tmp/again
+          grep -q 'No falta ninguno' /tmp/again
+      - name: The installed command opens the panel
+        run: |
+          su - ana -c 'timeout 20 netspion --port 8791 > panel.log 2>&1 &'
+          sleep 8
+          curl -fsS http://127.0.0.1:8791/ | grep -q Netspion
+          grep -q 'Resultados: /home/ana/netspion' /home/ana/panel.log
+      - name: Update and uninstall
+        run: |
+          su - ana -c 'netspion update --yes'
+          su - ana -c 'netspion uninstall --yes'
+          test -d /home/ana/netspion && test ! -e /home/ana/.local/bin/netspion
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install WSL, Kali and the panel
+        shell: powershell
+        run: ./install.ps1 -Yes -Minimal -NoStart
+      - name: The shortcut target answers
+        shell: powershell
+        run: |
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Netspion.lnk'
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+          $panel = Start-Process $link.TargetPath -ArgumentList $link.Arguments -PassThru
+          Start-Sleep 15
+          $page = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/
+          if ($page.Content -notmatch 'Netspion') { throw 'The panel did not answer' }
+          Stop-Process -Id $panel.Id
+          ./install.ps1 -Uninstall -Yes
+          if (Test-Path $shortcut) { throw 'The shortcut is still there' }
