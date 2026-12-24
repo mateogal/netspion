@@ -9,6 +9,7 @@ from pathlib import Path
 import cmd2
 from cmd2 import Settable
 
+from services.base import ServiceModule, ToolInputError
 from utils import run_task as rt
 from utils import string_format as sf
 from utils.logger import get_logger, setup_logger
@@ -32,8 +33,11 @@ class BaseShell(cmd2.Cmd):
     """Shared base for all Netspion sub-shells.
 
     Subclasses set ``category`` and ``sub_dir`` in ``__init__``, then call
-    ``super().__init__()``.
+    ``super().__init__()``. Adapters over the service layer also set
+    ``service_module`` and launch tools with :meth:`run_action`.
     """
+
+    service_module: ServiceModule | None = None
 
     def __init__(
         self,
@@ -97,6 +101,30 @@ class BaseShell(cmd2.Cmd):
     def set_int(self, name: str, default: str = "", help_text: str = "") -> None:
         self.add_settable(Settable(name, str, help_text or name, self))
         setattr(self, name, default)
+
+    def run_action(self, action_name: str, **extra) -> list[rt.ProcessRecord]:
+        """Plan a service action from this shell's settings and launch it.
+
+        Settings are matched to the module's declared parameters by name;
+        ``extra`` supplies values that are not settings (prompts, arguments).
+        Returns the tasks that actually started, empty on invalid input.
+        """
+        module = self.service_module
+        params = {spec.name: getattr(self, spec.name, "") for spec in module.params}
+        params.update(extra)
+        try:
+            commands = module.actions[action_name].plan(params, self.results_dir)
+        except ToolInputError as exc:
+            print(sf.fail(str(exc)))
+            return []
+        records = []
+        for command in commands:
+            args = [command.argv] if command.save_path is None else [command.argv, command.save_path]
+            kwargs = {} if command.cwd is None else {"cwd": command.cwd}
+            record = self.run(*args, **kwargs)
+            if record is not None:
+                records.append(record)
+        return records
 
     def run(self, command: list[str], save_path: str | None = None, *,
             cwd: str | os.PathLike | None = None) -> rt.ProcessRecord | None:

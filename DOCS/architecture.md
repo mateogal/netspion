@@ -41,11 +41,13 @@ global (una UI puede enumerar módulos, acciones y sus parámetros) y validadore
 que rechazan valores vacíos o con caracteres de control antes de llegar a `argv`.
 Los errores de entrada se señalan con `ToolInputError` y un mensaje accionable.
 
-`InformationGathering/active_info.py` es el primer adaptador portado: ahora es un
-shell delgado que solo recoge parámetros y delega en `services.active_info`. El
-`argv` producido es equivalente al anterior; la MTU del descubrimiento fragmentado
-pasa a ser un parámetro explícito del planificador (la CLI la sigue pidiendo de
-forma interactiva). Los demás módulos se migrarán gradualmente al mismo patrón.
+Los adaptadores portados declaran `service_module` y lanzan con
+`BaseShell.run_action(accion, **extra)`, que toma los settables por nombre,
+planifica y ejecuta mediante `run_task`. `extra` aporta lo que no es un settable
+(prompts, argumentos). Portados: active_info, passive_info, evasion, osint y web.
+SQLMap conserva `WebHacking/sqlmap_auto.py`, ya independiente de `cmd2`.
+Pendientes, aún con la lógica en el shell: password_crack, exploitation,
+postexploitation, ad y wifi. No aparecen en `REGISTRY`.
 
 ## Ejecución y fronteras
 

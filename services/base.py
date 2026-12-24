@@ -35,6 +35,7 @@ class ParamSpec:
     kind: str = "text"  # text | path | choice | int | bool
     choices: tuple[str, ...] = ()
     default: str = ""
+    secret: bool = False  # mask in UIs; never echo or persist the value
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,7 @@ class PlannedCommand:
 
     argv: list[str]
     save_path: str | None = None
-    cwd: str | None = None
+    cwd: str | Path | None = None
 
 
 Builder = Callable[[dict, Path], "list[PlannedCommand]"]
@@ -64,7 +65,12 @@ class ToolAction:
     params: tuple[ParamSpec, ...] = ()
 
     def plan(self, params: dict, results_dir: str | Path) -> list[PlannedCommand]:
-        return self.build(dict(params), Path(results_dir))
+        try:
+            return self.build(dict(params), Path(results_dir))
+        except ToolInputError:
+            raise
+        except ValueError as exc:  # shared validators (ports, addresses, hashes)
+            raise ToolInputError(str(exc)) from exc
 
 
 @dataclass

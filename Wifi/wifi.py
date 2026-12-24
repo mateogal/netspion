@@ -1,4 +1,4 @@
-import cmd2, platform, os, re, time
+import cmd2, platform, re, time
 from pathlib import Path
 import utils.run_task as rt
 from cmd2 import with_default_category
@@ -31,7 +31,6 @@ class WifiShell(BaseShell):
         self.add_settable(cmd2.Settable("ap_adapter", str, "Adapter name for AP", self))
         self.add_settable(cmd2.Settable("ssid", str, "Wifi SSID for AP", self))
         self.add_settable(cmd2.Settable("ap_channel", str, "Channel number for AP", self))
-        os.makedirs(self.resultsPath, exist_ok=True)
         self.do_help("-v")
 
     def makeDNSMasqConf(self):

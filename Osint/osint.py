@@ -14,7 +14,6 @@ from cmd2 import with_default_category
 
 import utils.string_format as sf
 from services.osint import MODULE
-from services.base import ToolInputError
 from utils.base_shell import BaseShell
 
 PLATFORM_SYSTEM = platform.system()
@@ -22,6 +21,8 @@ PLATFORM_SYSTEM = platform.system()
 
 @with_default_category("Main commands")
 class OsintShell(BaseShell):
+    service_module = MODULE
+
     def __init__(self):
         super().__init__("OSINT", "Advanced OSINT & Reconnaissance")
         self.domain = ""
@@ -32,59 +33,49 @@ class OsintShell(BaseShell):
         self.add_settable(cmd2.Settable("threads", str, "Thread count (default 10)", self))
         self.do_help("-v")
 
-    def _dispatch(self, action_name: str, **extra) -> None:
-        params = {"domain": getattr(self, "domain", ""), "wordlist": getattr(self, "wordlist", ""), **extra}
-        try:
-            commands = MODULE.actions[action_name].plan(params, self.results_dir)
-        except ToolInputError as exc:
-            self.perror(str(exc))
-            return
-        for command in commands:
-            self.run(command.argv, command.save_path, cwd=command.cwd)
-
     def do_amass(self, arg):
         "Amass subdomain enumeration (passive + active)"
-        self._dispatch("amass")
+        self.run_action("amass")
 
     def do_amass_intel(self, arg):
         "Amass open-source intel gathering"
-        self._dispatch("amass_intel")
+        self.run_action("amass_intel")
 
     def do_assetfinder(self, arg):
         "AssetFinder subdomain enumeration"
-        self._dispatch("assetfinder")
+        self.run_action("assetfinder")
 
     def do_httpx(self, arg):
         "httpx HTTP probing: httpx [subdomains_file], or set domain"
-        self._dispatch("httpx", urls_file=str(arg).strip())
+        self.run_action("httpx", urls_file=str(arg).strip())
 
     def do_dns_enum(self, arg):
         "dnsenum DNS enumeration"
-        self._dispatch("dns_enum")
+        self.run_action("dns_enum")
 
     def do_dns_recon(self, arg):
         "dnsrecon DNS enumeration"
-        self._dispatch("dns_recon")
+        self.run_action("dns_recon")
 
     def do_sublist3r(self, arg):
         "Sublist3r subdomain enumeration"
-        self._dispatch("sublist3r")
+        self.run_action("sublist3r")
 
     def do_findomain(self, arg):
         "Findomain subdomain enumeration"
-        self._dispatch("findomain")
+        self.run_action("findomain")
 
     def do_enum4linux(self, arg):
         "enum4linux SMB/CIFS enumeration"
-        self._dispatch("enum4linux")
+        self.run_action("enum4linux")
 
     def do_gau(self, arg):
         "GAU — Get All URLs from Wayback/etc"
-        self._dispatch("gau")
+        self.run_action("gau")
 
     def do_waybackurls(self, arg):
         "Wayback Machine URL extractor"
-        self._dispatch("waybackurls")
+        self.run_action("waybackurls")
 
     def do_shodan(self, arg):
         "Open Shodan.io"
@@ -104,7 +95,7 @@ class OsintShell(BaseShell):
             self.perror("Required parameter is empty: domain")
             return
         print(sf.info("Starting full reconnaissance suite..."))
-        self._dispatch("full_recon")
+        self.run_action("full_recon")
         print(sf.success("Reconnaissance tasks launched. Use check_processes to monitor."))
 
 

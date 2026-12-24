@@ -13,7 +13,6 @@ import cmd2
 from cmd2 import with_default_category
 
 from services.passive_info import MODULE
-from services.base import ToolInputError
 from utils.base_shell import BaseShell
 
 PLATFORM_SYSTEM = platform.system()
@@ -21,6 +20,8 @@ PLATFORM_SYSTEM = platform.system()
 
 @with_default_category("Main commands")
 class PassiveIGShell(BaseShell):
+    service_module = MODULE
+
     def __init__(self):
         super().__init__("Passive-IG", "Passive Information Gathering")
         self.domain = ""
@@ -29,23 +30,13 @@ class PassiveIGShell(BaseShell):
         self.add_settable(cmd2.Settable("limit", str, "theHarvester result limit", self))
         self.do_help("-v")
 
-    def _dispatch(self, action_name: str) -> None:
-        params = {"domain": self.domain, "limit": self.limit}
-        try:
-            commands = MODULE.actions[action_name].plan(params, self.results_dir)
-        except ToolInputError as exc:
-            self.perror(str(exc))
-            return
-        for command in commands:
-            self.run(command.argv, command.save_path, cwd=command.cwd)
-
     def do_whois(self, arg):
         "WHOIS lookup"
-        self._dispatch("whois")
+        self.run_action("whois")
 
     def do_theharvester(self, arg):
         "theHarvester OSINT"
-        self._dispatch("theharvester")
+        self.run_action("theharvester")
 
     def do_shodan(self, arg):
         "Open Shodan"

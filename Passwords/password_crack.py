@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import platform
 
 import cmd2
@@ -35,7 +34,6 @@ class PasswordCrackingShell(BaseShell):
         self.add_settable(cmd2.Settable("target", str, "Target IP", self))
         self.add_settable(cmd2.Settable("service", str, "Service for hydra (ssh,rdp,ftp,smb,http-post-form,...)", self))
         self.add_settable(cmd2.Settable("port", str, "Target port", self))
-        os.makedirs(self.resultsPath, exist_ok=True)
         self.do_help("-v")
 
     # ── Hashcat ───────────────────────────────────────────────────────

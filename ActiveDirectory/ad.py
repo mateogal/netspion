@@ -125,7 +125,6 @@ class ADHacking(BaseShell):
         self.add_settable(cmd2.Settable("dc_ip", str, "Domain Controller IP", self))
         self.add_settable(cmd2.Settable("wordlist", str, "Kerbrute usernames file", self, completer=cmd2.Cmd.path_complete))
         self.add_settable(cmd2.Settable("cert_file", str, "Certipy PFX certificate path", self, completer=cmd2.Cmd.path_complete))
-        os.makedirs(self.resultsPath, exist_ok=True)
         self.do_help("-v")
 
     def _hash_pair(self):

@@ -13,7 +13,6 @@ from cmd2 import with_default_category
 
 import utils.string_format as sf
 from services.evasion import MODULE
-from services.base import ToolInputError
 from utils.base_shell import BaseShell
 
 PLATFORM_SYSTEM = platform.system()
@@ -21,6 +20,8 @@ PLATFORM_SYSTEM = platform.system()
 
 @with_default_category("Main commands")
 class EvasionShell(BaseShell):
+    service_module = MODULE
+
     def __init__(self):
         super().__init__("Evasion", "Evasion & WAF detection")
         self.url = ""
@@ -31,23 +32,13 @@ class EvasionShell(BaseShell):
         self.add_settable(cmd2.Settable("domain", str, "Target domain", self))
         self.do_help("-v")
 
-    def _dispatch(self, action_name: str) -> None:
-        params = {"url": self.url, "domain": self.domain}
-        try:
-            commands = MODULE.actions[action_name].plan(params, self.results_dir)
-        except ToolInputError as exc:
-            self.perror(str(exc))
-            return
-        for command in commands:
-            self.run(command.argv, command.save_path, cwd=command.cwd)
-
     def do_lb_detector(self, arg):
         "Load Balancer Detector (lbd)"
-        self._dispatch("lb_detector")
+        self.run_action("lb_detector")
 
     def do_waf_detector(self, arg):
         "WAF detection (wafw00f)"
-        self._dispatch("waf_detector")
+        self.run_action("waf_detector")
 
     def do_csharp_bypass(self, arg):
         "Open C# AV bypass template"

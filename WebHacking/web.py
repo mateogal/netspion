@@ -16,16 +16,15 @@ from cmd2 import with_default_category
 
 import utils.string_format as sf
 from services.web import MODULE
-from services.base import ToolInputError
 from utils.base_shell import BaseShell
 
 PLATFORM_SYSTEM = platform.system()
 
-_PARAM_NAMES = ("url", "domain", "wordlist", "request_file", "cookies", "log_level", "bodyData")
-
 
 @with_default_category("Main commands")
 class WebHacking(BaseShell):
+    service_module = MODULE
+
     def __init__(self):
         super().__init__("WebHacking", "Web application attacks")
         self.url = ""
@@ -46,72 +45,61 @@ class WebHacking(BaseShell):
         self.add_settable(cmd2.Settable("threads", str, "Thread count", self))
         self.do_help("-v")
 
-    def _dispatch(self, action_name: str, **extra) -> None:
-        params = {name: getattr(self, name, "") for name in _PARAM_NAMES}
-        params.update(extra)
-        try:
-            commands = MODULE.actions[action_name].plan(params, self.results_dir)
-        except ToolInputError as exc:
-            self.perror(str(exc))
-            return
-        for command in commands:
-            self.run(command.argv, command.save_path, cwd=command.cwd)
-
     # ── Subdomain discovery ───────────────────────────────────────────
     def do_find_subdomains_sf(self, arg):
         "Subdomain finder (SubFinder)"
-        self._dispatch("find_subdomains_sf")
+        self.run_action("find_subdomains_sf")
 
     def do_find_subdomains_gb(self, arg):
         "Subdomain finder (GoBuster DNS)"
-        self._dispatch("find_subdomains_gb")
+        self.run_action("find_subdomains_gb")
 
     def do_find_url_directories(self, arg):
         "URL directory/file brute force (GoBuster dir)"
-        self._dispatch("find_url_directories")
+        self.run_action("find_url_directories")
 
     def do_fuzzing_url_params(self, arg):
         "URL parameter fuzzing (Ffuf)"
-        self._dispatch("fuzzing_url_params")
+        self.run_action("fuzzing_url_params")
 
     def do_fuzzing_req_file(self, arg):
         "Request file fuzzing (Ffuf)"
-        self._dispatch("fuzzing_req_file")
+        self.run_action("fuzzing_req_file")
 
     # ── Vuln scanners ─────────────────────────────────────────────────
     def do_nuclei(self, arg):
         "Nuclei vulnerability scanner"
         templates = Path("~/nuclei-templates").expanduser()
-        self._dispatch("nuclei", templates=str(templates) if templates.is_dir() else "")
+        self.run_action("nuclei", templates=str(templates) if templates.is_dir() else "")
 
     def do_nuclei_tech(self, arg):
         "Nuclei technology detection"
-        self._dispatch("nuclei_tech")
+        self.run_action("nuclei_tech")
 
     def do_httpx(self, arg):
         "httpx HTTP probe: httpx [urls_file], or set url"
-        self._dispatch("httpx", urls_file=str(arg).strip())
+        self.run_action("httpx", urls_file=str(arg).strip())
 
     def do_katana(self, arg):
         "Katana web crawler"
-        self._dispatch("katana")
+        self.run_action("katana")
 
     def do_wpscan(self, arg):
         "WPScan WordPress vulnerability scanner"
-        self._dispatch("wpscan")
+        self.run_action("wpscan")
 
     def do_commix(self, arg):
         "Commix command injection tester"
-        self._dispatch("commix")
+        self.run_action("commix")
 
     # ── CMS / tech detection ──────────────────────────────────────────
     def do_whatweb(self, arg):
         "WhatWeb technology detection"
-        self._dispatch("whatweb")
+        self.run_action("whatweb")
 
     def do_waf_detector(self, arg):
         "WAF detection (wafw00f)"
-        self._dispatch("waf_detector")
+        self.run_action("waf_detector")
 
     # ── JS / secrets ──────────────────────────────────────────────────
     def do_gitleaks(self, arg):
@@ -120,7 +108,7 @@ class WebHacking(BaseShell):
         if not git_repo:
             print("Usage: gitleaks <git_repo_path> or set request_file")
             return
-        self._dispatch("gitleaks", git_repo=git_repo)
+        self.run_action("gitleaks", git_repo=git_repo)
 
     def do_sqlmap(self, arg):
         "SQLMap [extra options] using url, or request_file for a raw HTTP request"
@@ -139,7 +127,7 @@ class WebHacking(BaseShell):
         if not self.url:
             self.perror("Required parameter is empty: url")
             return
-        self._dispatch("jsanalyze")
+        self.run_action("jsanalyze")
         print("Use: cat katana_js.txt | grep '\\.js$' | while read u; do curl -s \"$u\" | grep -i 'api\\|token\\|secret\\|key'; done")
 
 
