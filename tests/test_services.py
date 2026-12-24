@@ -171,6 +171,16 @@ class OsintPlannerTests(unittest.TestCase):
 
 
 class NmapScriptTests(unittest.TestCase):
+    def test_port_shorthands_and_timing(self):
+        from services.active_info import MODULE
+        plan = lambda **params: MODULE.actions["syn_port_scan"].plan({"network": "192.0.2.1", **params}, ROOT)[0].argv
+        self.assertIn("-p-", plan(ports="all"))
+        self.assertEqual(plan(ports="top-100")[4:6], ["--top-ports", "100"])
+        self.assertNotIn("-p", plan(ports="top-1000"))
+        self.assertLessEqual({"-T2", "-Pn", "--max-retries"}, set(plan(speed="2", skip_ping="Yes", max_retries="1")))
+        with self.assertRaises(ToolInputError):
+            plan(ports="top-x")
+
     def test_script_selections_leave_out_disruptive_categories(self):
         from services.active_info import MODULE
         for action, excluded in (("vuln_scan", "dos"), ("nse_http", "dos or brute"), ("nse_all", "broadcast")):
@@ -187,8 +197,33 @@ class WebPlannerTests(unittest.TestCase):
     def test_commix_preserves_multiline_body_and_option_order(self):
         body = " a=1\r\nb=2 "
         self.assertEqual(self.argv("commix", log_level="2", cookies="s=1", bodyData=body), [
-            "commix", "-u", "http://web.htb", "--level", "2", "--cookie", "s=1",
+            "commix", "-u", "http://web.htb", "--batch", "--ignore-stdin", "--level", "2", "--cookie", "s=1",
             "--data", body, "--output-dir=" + str(ROOT) + os.sep])
+
+    def test_professional_options(self):
+        self.assertEqual(self.argv("fuzzing_url_params", wordlist="w", extensions=".php, bak", req_rate="5")[2:4],
+                         ["http://web.htb/FUZZ", "-w"])
+        self.assertIn(".php,.bak", self.argv("fuzzing_url_params", wordlist="w", extensions=".php, bak"))
+        self.assertIn("php,bak", self.argv("find_url_directories", wordlist="w", extensions=".php, bak"))
+        self.assertIn("-ni", self.argv("nuclei", callbacks="No"))
+        self.assertNotIn("-ni", self.argv("nuclei"))
+        # Katana's own default would crawl every subdomain.
+        for action in ("katana", "jsanalyze"):
+            argv = self.argv(action)
+            self.assertEqual(argv[argv.index("-fs") + 1], "fqdn")
+        for name, value in (("threads", "0"), ("threads", "x"), ("header", "no-colon"), ("insecure", "maybe")):
+            with self.subTest(name=name), self.assertRaises(ToolInputError):
+                self.argv("find_url_directories", wordlist="w", **{name: value})
+
+    def test_secret_options_are_redacted(self):
+        for action, params in (("nuclei", {"header": "Authorization: fixture-secret"}), ("wpscan", {"api_token": "fixture-secret"}),
+                               ("httpx", {"header": "X: fixture-secret"})):
+            self.assertNotIn("fixture-secret", str(redact_command(self.argv(action, **params))))
+        for command in (["ffuf", "-b", "s=fixture-secret"], ["gobuster", "dir", "--cookies", "fixture-secret"],
+                        ["gobuster", "dir", "-P", "fixture-secret"], ["whatweb", "-c", "fixture-secret"],
+                        ["wpscan", "--http-auth=u:fixture-secret"], ["katana", "-headers", "fixture-secret"]):
+            self.assertNotIn("fixture-secret", str(redact_command(command)))
+        self.assertIn("all", redact_command(["theHarvester", "-b", "all"]))
 
     def test_wpscan_cookie_is_optional(self):
         self.assertNotIn("--cookie-string", self.argv("wpscan"))

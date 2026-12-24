@@ -198,7 +198,7 @@ class ActionDeclarationTests(unittest.TestCase):
             root = Path(folder)
             (root / "list").touch()
             values = dict(network="192.0.2.0/28", domain="lab.htb", url="http://lab.htb", git_repo=folder, limit="5",
-                          mtu="8", wordlist="w", request_file="r", pkt_fragment="Yes")
+                          mtu="8", wordlist="w", dns_wordlist="w", request_file="r", pkt_fragment="Yes")
             for module in REGISTRY.values():
                 for action in module.actions.values():
                     with self.subTest(module=module.name, action=action.name):

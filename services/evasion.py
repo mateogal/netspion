@@ -24,8 +24,8 @@ MODULE = ServiceModule(
     name="evasion",
     title="Evasion & WAF detection",
     params=(
-        ParamSpec("url", "Target URL"),
-        ParamSpec("domain", "Target domain"),
+        ParamSpec("url", "URL"),
+        ParamSpec("domain", "Dominio"),
     ),
 )
 MODULE.add(ToolAction("lb_detector", "Load Balancer Detector (lbd)", _lb_detector, ("domain",), (), ("lbd",)))

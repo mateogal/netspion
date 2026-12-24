@@ -95,6 +95,8 @@ es `DOCS/engagement-scope.local.yaml` (ignorado por Git) o el que indique
   las peticiones crudas (ffuf, sqlmap).
 - Las opciones no contempladas se rechazan, porque podrían añadir otro objetivo.
   Una herramienta desconocida necesita al menos una URL o IP reconocible.
+- Los comandos editados en el panel pasan por la misma comprobación y conservan el
+  programa de la acción. No hay shell: `;`, `|` o `$( )` son texto literal.
 - Responder solo se permite en vpn_interface; aireplay-ng y reaver, solo contra
   allowed_bssids.
 

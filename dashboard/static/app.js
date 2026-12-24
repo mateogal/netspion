@@ -17,9 +17,8 @@ const CVSS = {
   A: ["Disponibilidad", { N: "Ninguna", L: "Baja", H: "Alta" }],
 };
 
-let state = null, modules = null, project = null, tab = "tests", dirty = false, timer = 0, filter = "";
-const remembered = {}; // tool parameters kept between forms; never secrets
-let chosen = { module: "", action: "" };
+let state = null, catalog = null, project = null, tab = "tests", dirty = false, timer = 0, filter = "";
+const targets = {}; // per project: target, profile and phase chosen in Tests
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -139,50 +138,156 @@ function newProject() {
   h("div", { class: "row end" }, h("button", { type: "button", onclick: closeDialog }, "Cancelar"), h("button", { class: "primary" }, "Crear"))));
 }
 
-// ── Tests ───────────────────────────────────────────────────────────────────
+// ── Tests: target, phases and launches ──────────────────────────────────────
+
+const TARGET = { domain: "Dominio", url: "URL", network: "IP o red" };
+const bare = (network) => network.replace(/\/(32|128)$/, "");
+const fold = (text) => text.toLowerCase();
+
+// Target and profile of each project while the page is open, taken from its scope.
+function targetOf() {
+  const s = project.scope, domain = s.domains.find((d) => !d.startsWith("*.")) || "", network = bare(s.targets[0] || "");
+  const host = domain || (network.includes("/") ? "" : network.includes(":") ? `[${network}]` : network);
+  return targets[project.id] ??= { domain, network, url: host && `https://${host}/`, profile: "balanced", phase: "recon" };
+}
+const profileOf = () => catalog.profiles.find((p) => p.name === targetOf().profile);
+
+function paramsOf(step) {
+  const target = targetOf(), profile = profileOf().values;
+  return Object.fromEntries([...step.needs, ...step.accepts].map((p) => [p.name,
+    p.secret ? "" : p.name in TARGET ? target[p.name].trim() : step.values[p.name] ?? profile[p.name] ?? p.default]));
+}
+
+// Why a step cannot run yet; empty when one click is enough.
+function blocked(step) {
+  if (step.missing.length === step.tools) return `Instala en Kali: ${step.missing.join(", ")}`;
+  const params = paramsOf(step), names = [...step.needs.map((p) => p.name), ...step.requires];
+  const empty = names.filter((name) => !params[name]);
+  const labels = Object.fromEntries([...step.needs, ...step.accepts].map((p) => [p.name, p.label]));
+  return empty.length ? `Falta: ${empty.map((name) => fold(labels[name])).join(", ")}` : "";
+}
+const ready = (phase) => phase.steps.filter((s) => s.auto && !blocked(s));
+const request = (step, params) => ({ module: step.module, action: step.action, params: params || paramsOf(step) });
+
+async function launch(step, params, commands) {
+  const result = await api(`projects/${project.id}/run`, { ...request(step, params), commands });
+  toast(result.errors.length ? result.errors.join("; ") : "Prueba iniciada");
+  await refreshTasks();
+}
+
+async function enqueue(steps) {
+  await post("queue", { items: steps.map((s) => request(s)) });
+  toast(steps.length === 1 ? "1 prueba en marcha" : `${steps.length} pruebas en marcha, tres a la vez como máximo`);
+  await refreshTasks();
+}
 
 function renderTests() {
-  const launcher = h("section", { class: "panel" }), list = h("div", { id: "tasks" });
+  const launcher = h("div"), list = h("div", { id: "tasks" }), waiting = h("div", { id: "queue" });
   renderLauncher(launcher);
   const search = h("input", { type: "search", placeholder: "Filtrar por herramienta o comando", value: filter, "aria-label": "Filtrar",
     oninput: () => { filter = search.value; fillTasks(list); } });
   fillTasks(list);
+  fillQueue(waiting);
   return [
     project.scope.problem && h("div", { class: "panel notice" }, h("h2", {}, "Las pruebas están bloqueadas"),
       h("p", {}, project.scope.problem), h("button", { type: "button", onclick: () => go("setup") }, "Definir alcance")),
-    h("div", { class: "split" }, launcher, h("section", { class: "panel" },
+    launcher, h("section", { class: "panel" },
       h("div", { class: "row" }, h("h2", { class: "grow" }, "Ejecuciones"),
-        h("button", { type: "button", onclick: act(importTasks) }, "Importar anteriores")), search, list))];
+        h("button", { type: "button", onclick: act(importTasks) }, "Importar anteriores")), waiting, search, list)];
 }
 
 function renderLauncher(box) {
-  const module = modules.find((m) => m.name === chosen.module) || modules[0];
-  const action = module.actions.find((a) => a.name === chosen.action) || module.actions[0];
-  chosen = { module: module.name, action: action.name };
-  const inputs = {};
+  const target = targetOf(), scope = project.scope, off = Boolean(scope.problem);
+  const phases = h("section", { class: "panel" }), summary = h("p", { class: "muted small" });
+  const all = h("button", { type: "button", onclick: act(async () => {
+    const steps = catalog.phases.slice(0, 4).flatMap(ready);
+    if (!steps.length) throw new Error("No hay pruebas listas: completa el objetivo o instala las herramientas.");
+    const aim = Object.keys(TARGET).map((k) => target[k]).filter(Boolean).join(", ");
+    if (confirm(`Se lanzarán ${steps.length} pruebas de las fases 1 a 4 con el perfil ${profileOf().title} contra: ${aim}`)) await enqueue(steps);
+  }) }, "Ejecutar fases 1 a 4");
+  const update = () => { summary.textContent = profileOf().summary; all.disabled = off; renderPhases(phases, off); };
+  const hints = { domain: scope.domains.filter((d) => !d.startsWith("*.")), network: scope.targets.map(bare), url: [] };
+  const profile = h("select", { value: target.profile, onchange: () => { target.profile = profile.value; update(); } },
+    catalog.profiles.map((p) => h("option", { value: p.name }, p.title)));
+  update();
+  fill(box, h("section", { class: "panel" },
+    h("div", { class: "row" }, h("h2", { class: "grow" }, "Objetivo e intensidad"), all),
+    h("div", { class: "grid" }, Object.entries(TARGET).map(([key, label]) => {
+      const input = h("input", { value: target[key], list: hints[key].length ? "hint-" + key : null, autocomplete: "off", spellcheck: "false",
+        oninput: () => { target[key] = input.value; update(); } });
+      return [field(label, input), hints[key].length > 0 && h("datalist", { id: "hint-" + key }, hints[key].map((v) => h("option", { value: v })))];
+    }), field("Perfil", profile)), summary), phases);
+}
+
+function renderPhases(box, off) {
+  const target = targetOf(), phase = catalog.phases.find((p) => p.name === target.phase);
+  const steps = ready(phase), automatic = phase.steps.some((s) => s.auto);
+  fill(box, h("div", { class: "phases", role: "group", "aria-label": "Fases" }, catalog.phases.map((p) => h("button", { type: "button",
+    "aria-current": p === phase ? "step" : null, onclick: () => { target.phase = p.name; renderPhases(box, off); } }, p.title))),
+  h("div", { class: "row" }, h("p", { class: "grow" }, phase.goal),
+    automatic && h("button", { type: "button", class: "primary", disabled: off || !steps.length, onclick: act(() => enqueue(steps)) },
+      steps.length === 1 ? "Ejecutar fase (1 prueba)" : `Ejecutar fase (${steps.length} pruebas)`)),
+  phase.steps.map((step) => {
+    const problem = blocked(step);
+    return h("div", { class: "item" }, h("div", { class: "grow" }, h("h3", {}, step.title),
+      problem && h("span", { class: "bad small" }, problem + " "), step.note && h("span", { class: "muted small" }, step.note)),
+    automatic && !step.auto && h("span", { class: "badge" }, "Manual"),
+    h("button", { type: "button", onclick: act(() => configure(step)) }, "Configurar"),
+    h("button", { type: "button", disabled: off || Boolean(problem), onclick: act(() => launch(step)) }, "Ejecutar"));
+  }),
+  phase.cli && h("div", { class: "cli" }, h("p", { class: "muted" }, phase.cli),
+    h("code", {}, "python3 main.py"), h("code", {}, `project use ${project.id}`)),
+  phase.name === "report" && h("div", { class: "row" }, h("button", { type: "button", onclick: () => go("findings") }, "Registrar hallazgos"),
+    h("button", { type: "button", class: "primary", onclick: () => go("report") }, "Preparar informe")));
+}
+
+// Every parameter of one test, and the exact command, which can be edited by hand.
+async function configure(step) {
+  const inputs = {}, initial = paramsOf(step), id = project.id;
+  const commands = h("div"), problem = h("p", { class: "bad small", role: "status" });
+  let edited = false, latest = 0, delay = 0;
+  const reset = h("button", { type: "button", class: "link", hidden: true, onclick: () => { edited = false; refresh(); } }, "Descartar mis cambios y volver a generarlo");
+  const params = () => Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v.value]));
+  async function refresh() {
+    const turn = ++latest;
+    let plan = { commands: [] }, message = "";
+    try { plan = await api(`projects/${id}/plan`, request(step, params())); } catch (error) { message = error.message; }
+    if (turn !== latest || edited) return;
+    fill(commands, plan.commands.map((c, i) => h("textarea", { class: "command", value: c.text, spellcheck: "false", "aria-label": `Comando ${i + 1}`,
+      oninput: () => { edited = true; reset.hidden = false; problem.textContent = ""; } })));
+    problem.textContent = message || plan.commands.map((c) => c.problem).filter(Boolean).join("; ");
+    reset.hidden = true;
+    run.disabled = Boolean(message);
+  }
   const control = (p, needed) => {
-    const value = p.secret ? "" : remembered[p.name] ?? p.default;
-    const input = p.choices.length ? h("select", { value }, p.choices.map((c) => h("option", { value: c }, c)))
-      : h("input", { value, required: needed, type: p.secret ? "password" : "text", autocomplete: "off", spellcheck: "false",
+    const input = p.choices.length ? h("select", { value: initial[p.name] }, p.choices.map((c) => h("option", { value: c },
+      { "": "Predeterminado", Yes: "Sí", No: "No" }[c] ?? c)))
+      : h("input", { value: initial[p.name], type: p.secret ? "password" : "text", autocomplete: "off", spellcheck: "false",
         inputmode: p.kind === "int" ? "numeric" : null });
-    input.addEventListener("input", () => { if (!p.secret) remembered[p.name] = input.value; });
+    input.addEventListener("input", () => { clearTimeout(delay); if (!edited) delay = setTimeout(refresh, 250); });
     inputs[p.name] = input;
     return field(p.label + (needed ? "" : " (opcional)"), input);
   };
-  const moduleSelect = h("select", { value: module.name, onchange: () => { chosen = { module: moduleSelect.value }; renderLauncher(box); } },
-    modules.map((m) => h("option", { value: m.name }, m.title)));
-  const actionSelect = h("select", { value: action.name, onchange: () => { chosen.action = actionSelect.value; renderLauncher(box); } },
-    module.actions.map((a) => h("option", { value: a.name }, a.summary + (a.missing.length ? " — no instalada" : ""))));
-  fill(box, h("h2", {}, "Nueva prueba"), h("form", { onsubmit: act(async () => {
-    const params = Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v.value]));
-    const result = await api(`projects/${project.id}/run`, { ...chosen, params });
-    toast(result.errors.length ? result.errors.join("; ") : "Prueba iniciada");
-    await refreshTasks();
-  }) }, field("Categoría", moduleSelect), field("Prueba", actionSelect),
-  action.needs.map((p) => control(p, true)), action.accepts.map((p) => control(p, false)),
-  action.missing.length > 0 && h("p", { class: "bad small" }, `Instala en Kali: ${action.missing.join(", ")}`),
-  h("button", { class: "primary", disabled: Boolean(project.scope.problem) || action.missing.length === action.tools },
-    "Ejecutar")));
+  const run = h("button", { class: "primary" }, "Ejecutar");
+  const fields = [...step.needs.map((p) => control(p, true)), ...step.accepts.map((p) => control(p, step.requires.includes(p.name)))];
+  await refresh();
+  openDialog(h("h2", {}, step.title), step.note && h("p", { class: "muted" }, step.note),
+    h("form", { onsubmit: act(async () => {
+      clearTimeout(delay);
+      await launch(step, params(), edited ? [...commands.children].map((c) => c.value) : undefined);
+      closeDialog();
+    }) }, h("div", { class: "grid" }, fields), h("h3", {}, "Comando"),
+    h("p", { class: "muted small" }, "Puedes cambiarlo a mano. Se comprueba el alcance al ejecutarlo; los campos secretos aparecen como {{campo}}."),
+    commands, problem, reset,
+    h("div", { class: "row end" }, h("button", { type: "button", onclick: closeDialog }, "Cancelar"), run)));
+}
+
+function fillQueue(box) {
+  const { waiting, errors } = project.queue;
+  fill(box, waiting.length > 0 && h("div", { class: "row queue" }, h("p", { class: "grow small" }, h("strong", {}, `En espera: ${waiting.length}. `), waiting.join(" · ")),
+    h("button", { type: "button", onclick: act(async () => { await post("queue-clear", {}); await refreshTasks(); }) }, "Cancelar las que esperan")),
+  errors.length > 0 && h("div", { class: "queue" }, h("p", { class: "small" }, h("strong", {}, "No se pudieron lanzar")),
+    h("ul", { class: "small bad" }, errors.map((e) => h("li", {}, e)))));
 }
 
 function fillTasks(list) {
@@ -205,13 +310,13 @@ async function refreshTasks() {
   const fresh = await api("projects/" + id);
   if (!project || project.id !== id) return; // the user moved on meanwhile
   project = fresh;
-  if ($("tasks")) fillTasks($("tasks"));
+  if ($("tasks")) { fillTasks($("tasks")); fillQueue($("queue")); }
   schedule();
 }
 
 function schedule() {
   clearTimeout(timer);
-  if (tab === "tests" && project && project.tasks.some((t) => t.status === "running")) {
+  if (tab === "tests" && project && (project.queue.waiting.length || project.tasks.some((t) => t.status === "running"))) {
     timer = setTimeout(() => refreshTasks().catch((error) => toast(error.message)), 2500);
   }
 }
@@ -400,6 +505,7 @@ function renderSetup() {
       form(async () => {
         await post("scope", { targets: lines(targets.value), domains: lines(domains.value), bssids: lines(bssids.value),
           vpn_interface: vpn.value.trim(), expires_at: new Date(expires.value + "T23:59:59").toISOString() });
+        delete targets[project.id];
         render(); toast("Alcance guardado");
       }, h("p", { class: "muted small" }, "Incluye solo lo que el cliente autorizó por escrito. “cliente.example” cubre ese nombre; “*.cliente.example”, sus subdominios."),
       h("div", { class: "grid" }, field("IP y redes (una por línea)", targets), field("Dominios (uno por línea)", domains), field("BSSID Wi-Fi (opcional)", bssids)),
@@ -419,7 +525,7 @@ async function start() {
     history.replaceState(null, "", "/");
     await api("login", { token: token[1] });
   }
-  [state, modules] = await Promise.all([api("state"), api("modules")]);
+  [state, catalog] = await Promise.all([api("state"), api("catalog")]);
   window.addEventListener("hashchange", () => {
     // A new address pasted over an open panel carries a new token.
     if (location.hash.startsWith("#token=")) location.reload();

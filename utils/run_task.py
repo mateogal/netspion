@@ -59,11 +59,16 @@ _SENSITIVE_FLAGS = {
     "--authorization",
     "--header",
     "--headers",
+    "-header",
+    "-headers",
     "-H",
 }
 # In these tools -p is a port or a payload name. Hiding it would also blank the
 # same text throughout the captured output.
 _PUBLIC_P_TOOLS = {"nmap", "nc", "ncat", "netcat", "msfvenom"}
+# Short options that carry a secret only in these tools (lower case).
+_TOOL_SECRETS = {"ffuf": {"-b", "-d"}, "gobuster": {"--cookies"}, "wpscan": {"--api-token", "--http-auth"},
+                 "whatweb": {"-c"}}
 _PROJECT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
 _NTLM_RE = re.compile(r"(?i)(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])")
 
@@ -185,7 +190,8 @@ def _validate_command(command: Sequence[object]) -> list[str]:
 def sensitive_flags(command: Sequence[str]) -> set[str]:
     """Lower-case options of this command whose value is a secret."""
     tool = re.split(r"[\\/]", command[0])[-1].lower().removesuffix(".exe") if command else ""
-    return _SENSITIVE_FLAGS - {"-p"} if tool in _PUBLIC_P_TOOLS else _SENSITIVE_FLAGS
+    flags = _SENSITIVE_FLAGS | _TOOL_SECRETS.get(tool, set())
+    return flags - {"-p"} if tool in _PUBLIC_P_TOOLS else flags
 
 
 def redact_command(command: Sequence[str]) -> list[str]:

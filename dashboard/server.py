@@ -16,6 +16,7 @@ import hmac
 import json
 import re
 import secrets
+import shlex
 import shutil
 import sys
 import tempfile
@@ -25,8 +26,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from Reporting import client_report
+from dashboard.launch_queue import LaunchQueue
 from services import REGISTRY, ToolInputError
+from services.phases import PHASES, PROFILES
 from utils import evidence, projects, run_task as rt
+from utils.scope import enforce
 
 STATIC = Path(__file__).with_name("static")
 _FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -53,28 +57,38 @@ def _task_view(record: rt.ProcessRecord) -> dict:
             "ended_at": record.ended_at, "attached": record.project is None}
 
 
-def _modules() -> list[dict]:
+def _default(spec) -> str:
+    return spec.default or next((path for path in spec.candidates if Path(path).is_file()), "")
+
+
+def _catalog() -> dict:
+    """Phases with everything the page needs to show and launch each step."""
     tools = sorted({tool for module in REGISTRY.values() for action in module.actions.values() for tool in action.tools})
     # In parallel: under WSL most of PATH is Windows folders, slow to look into.
     with ThreadPoolExecutor(16) as pool:
         missing = {tool for tool, path in zip(tools, pool.map(shutil.which, tools)) if path is None}
-    result = []
-    for module in REGISTRY.values():
-        params = {spec.name: {"name": spec.name, "label": spec.label, "kind": spec.kind, "choices": spec.choices,
-                              "default": spec.default, "secret": spec.secret} for spec in module.params}
-        result.append({"name": module.name, "title": module.title, "actions": [
-            {"name": action.name, "summary": action.summary, "needs": [params[n] for n in action.needs],
-             "accepts": [params[n] for n in action.accepts],
-             "tools": len(action.tools), "missing": [tool for tool in action.tools if tool in missing]}
-            for action in module.actions.values()]})
-    return result
+    params = {module.name: {spec.name: {"name": spec.name, "label": spec.label, "kind": spec.kind,
+                                        "choices": spec.choices, "default": _default(spec), "secret": spec.secret}
+                            for spec in module.params} for module in REGISTRY.values()}
+
+    def step_view(step) -> dict:
+        action = REGISTRY[step.module].actions[step.action]
+        return {"module": step.module, "action": step.action, "title": step.title, "auto": step.auto, "note": step.note,
+                "values": step.values, "requires": step.requires, "needs": [params[step.module][n] for n in action.needs],
+                "accepts": [params[step.module][n] for n in action.accepts],
+                "tools": len(action.tools), "missing": [tool for tool in action.tools if tool in missing]}
+
+    return {"phases": [{"name": phase.name, "title": phase.title, "goal": phase.goal, "cli": phase.cli,
+                        "steps": [step_view(step) for step in phase.steps]} for phase in PHASES],
+            "profiles": [{"name": p.name, "title": p.title, "summary": p.summary, "values": p.values} for p in PROFILES]}
 
 
-def _project_view(project_id: str) -> dict:
+def _project_view(project_id: str, queue: LaunchQueue) -> dict:
     data = projects.load(project_id)
     return {"id": data["id"], "details": data["details"], "scope": projects.get_scope(project_id),
             "tasks": [_task_view(r) for r in projects.tasks(project_id)], "evidence": data["evidence"],
-            "findings": client_report.ordered_findings(data), "pending": client_report.pending(data)}
+            "findings": client_report.ordered_findings(data), "pending": client_report.pending(data),
+            "queue": queue.view(project_id)}
 
 
 def _state() -> dict:
@@ -91,7 +105,8 @@ def _state() -> dict:
 # ── Operations ───────────────────────────────────────────────────────────────
 
 
-def _run(project_id: str, body: dict) -> dict:
+def _action(body: dict):
+    """The requested action and its parameters, checked against what it declares."""
     module = REGISTRY.get(str(body.get("module")))
     action = module.actions.get(str(body.get("action"))) if module else None
     params = body.get("params")
@@ -99,24 +114,96 @@ def _run(project_id: str, body: dict) -> dict:
         raise ApiError(400, "Acción o parámetros no válidos")
     if set(params) - {*action.needs, *action.accepts}:
         raise ApiError(400, "Parámetro no admitido por esta acción")
-    context = projects.context(project_id)
-    commands = action.plan(params, projects.results_directory(project_id, module.name))
-    started, errors = [], []
-    for command in commands:
+    return module, action, params
+
+
+def _secrets(module, params: dict) -> dict[str, str]:
+    """``{{name}}`` marker -> value. The page only ever sees the markers."""
+    return {"{{%s}}" % spec.name: params[spec.name] for spec in module.params if spec.secret and params.get(spec.name)}
+
+
+def _edited(planned: list, texts: object, markers: dict[str, str]) -> list[list[str]]:
+    """The operator's version of each planned command, still for the same program."""
+    if not isinstance(texts, list) or len(texts) != len(planned) or any(not isinstance(t, str) for t in texts):
+        raise ApiError(400, "Comandos no válidos")
+    result = []
+    for command, text in zip(planned, texts):
         try:
-            record = rt.runBackground(command.argv, command.save_path or projects.results_directory(
-                project_id, module.name), cwd=command.cwd, context=context)
+            argv = shlex.split(text)
+        except ValueError:
+            raise ApiError(400, "Hay comillas sin cerrar en el comando") from None
+        if not argv or argv[0] != command.argv[0]:
+            raise ApiError(400, f"El comando debe empezar por {command.argv[0]}")
+        for marker, value in markers.items():
+            argv = [part.replace(marker, value) for part in argv]
+        if any(re.search(r"\{\{[a-zA-Z_]+\}\}", part) for part in argv):
+            raise ApiError(400, "Falta el valor de un campo secreto usado en el comando")
+        result.append(argv)
+    return result
+
+
+def _plan(project_id: str, body: dict) -> dict:
+    """The commands an action would run, for the operator to review or edit."""
+    module, action, params = _action(body)
+    context = projects.context(project_id)
+    markers = _secrets(module, params)
+    shown = {**params, **{marker[2:-2]: marker for marker in markers}}
+    commands = []
+    for command in action.plan(shown, projects.results_directory(project_id, module.name)):
+        try:
+            enforce(command.argv, command.cwd, context.scope_file)
+            problem = ""
+        except rt.ScopeError as exc:
+            problem = str(exc)
+        commands.append({"text": shlex.join(command.argv), "problem": problem})
+    return {"commands": commands}
+
+
+def _launch(project_id: str, body: dict) -> tuple[list[str], list[str]]:
+    module, action, params = _action(body)
+    context = projects.context(project_id)
+    directory = projects.results_directory(project_id, module.name)
+    commands = action.plan(params, directory)
+    argvs = [command.argv for command in commands]
+    if body.get("commands") is not None:
+        argvs = _edited(commands, body["commands"], _secrets(module, params))
+    started, errors = [], []
+    for command, argv in zip(commands, argvs):
+        try:
+            record = rt.runBackground(argv, command.save_path or directory, cwd=command.cwd, context=context)
             started.append(record.task_id)
         except rt.ScopeError as exc:
             errors.append(str(exc))
         except FileNotFoundError:
-            errors.append(f"{command.argv[0]} no está instalado o no está en el PATH")
+            errors.append(f"{argv[0]} no está instalado o no está en el PATH")
         except (OSError, RuntimeError, ValueError) as exc:
             # OS errors can carry the unredacted argv.
-            errors.append(f"No se pudo iniciar {command.argv[0]} ({type(exc).__name__})")
+            errors.append(f"No se pudo iniciar {argv[0]} ({type(exc).__name__})")
+    return started, errors
+
+
+def _run(project_id: str, body: dict) -> dict:
+    started, errors = _launch(project_id, body)
     if not started:
         raise ApiError(409, "; ".join(errors))
     return {"started": started, "errors": errors}
+
+
+def _enqueue(queue: LaunchQueue, project_id: str, body: dict) -> None:
+    """Queue several tests, all of them or none."""
+    projects.load(project_id)
+    items = body.get("items")
+    if not isinstance(items, list) or not items or any(not isinstance(item, dict) for item in items):
+        raise ApiError(400, "No hay pruebas que lanzar")
+    titles = {(step.module, step.action): step.title for phase in PHASES for step in phase.steps}
+    launches = []
+    for item in items:
+        module, action, params = _action(item)
+        action.plan(params, projects.results_directory(project_id, module.name))  # report bad parameters now
+        request = {"module": module.name, "action": action.name, "params": params}
+        launches.append((titles.get((module.name, action.name), action.summary),
+                         lambda request=request: _launch(project_id, request)))
+    queue.add(project_id, launches)
 
 
 def _stop(project_id: str, body: dict) -> dict:
@@ -146,6 +233,7 @@ def _create(body: dict) -> dict:
     return {"id": projects.create(body.get("name"), body.get("client"))["id"]}
 
 
+_TASK_POSTS = {"run": _run, "stop": _stop, "plan": _plan}
 _PROJECT_POSTS = {
     "details": lambda pid, body: projects.update_details(pid, body),
     "scope": lambda pid, body: projects.set_scope(pid, body),
@@ -236,15 +324,15 @@ class Handler(BaseHTTPRequestHandler):
     def _route(self, method: str, path: str, query: dict, body: dict) -> None:
         if path == "/api/state" and method == "GET":
             return self._json(_state())
-        if path == "/api/modules" and method == "GET":
-            return self._json(_modules())
+        if path == "/api/catalog" and method == "GET":
+            return self._json(_catalog())
         if path == "/api/projects" and method == "POST":
             return self._json(_create(body))
         match = re.fullmatch(r"/api/projects/([a-z0-9-]+)(?:/([a-z-]+)(?:/([A-Za-z0-9_.-]+))?)?", path)
         if match:
             project_id, operation, item = match.groups()
             if method == "GET" and operation is None:
-                return self._json(_project_view(project_id))
+                return self._json(_project_view(project_id, self.server.queue))
             if method == "GET" and operation == "unassigned" and item is None:
                 projects.load(project_id)
                 return self._json([_task_view(r) for r in projects.unassigned()])
@@ -255,11 +343,17 @@ class Handler(BaseHTTPRequestHandler):
                 if query.get("download"):
                     headers["Content-Disposition"] = f'attachment; filename="informe-{project_id}.html"'
                 return self._send(200, client_report.build(project_id).encode("utf-8"), "text/html", headers)
-            if method == "POST" and item is None and operation in ("run", "stop"):
-                return self._json((_run if operation == "run" else _stop)(project_id, body))
+            if method == "POST" and item is None and operation in _TASK_POSTS:
+                return self._json(_TASK_POSTS[operation](project_id, body))
+            if method == "POST" and item is None and operation in ("queue", "queue-clear"):
+                if operation == "queue":
+                    _enqueue(self.server.queue, project_id, body)
+                else:
+                    self.server.queue.clear(project_id)
+                return self._json(_project_view(project_id, self.server.queue))
             if method == "POST" and item is None and operation in _PROJECT_POSTS:
                 _PROJECT_POSTS[operation](project_id, body)
-                return self._json(_project_view(project_id))
+                return self._json(_project_view(project_id, self.server.queue))
         raise ApiError(404, "No encontrado")
 
     def do_GET(self) -> None:
@@ -275,9 +369,14 @@ class Dashboard(ThreadingHTTPServer):
     def __init__(self, port: int):
         super().__init__(("127.0.0.1", port), Handler)
         self.port = self.server_address[1]
+        self.queue = LaunchQueue()
         self.token, self.session = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         self.cookie = f"netspion_{self.port}"  # cookies are shared between ports
         self.hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+
+    def server_close(self) -> None:
+        super().server_close()
+        self.queue.close()
 
     @staticmethod
     def origin(host: str) -> str:

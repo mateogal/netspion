@@ -15,11 +15,14 @@ from pathlib import Path
 from utils.validation import safe_filename
 
 from services.base import (
+    YES_NO,
     ParamSpec,
     PlannedCommand,
     ServiceModule,
     ToolAction,
     choice,
+    flag_if,
+    flag_number,
     integer,
     optional,
     register_module,
@@ -27,6 +30,7 @@ from services.base import (
 )
 
 _NMAP_BASE = ["nmap", "-v", "--reason"]
+_SPEEDS = ("", "1", "2", "3", "4", "5")
 
 # Wildcards and categories also select scripts that crash services, guess
 # passwords or broadcast to hosts nobody authorized; those are left out.
@@ -48,6 +52,18 @@ _SCANS = {
 }
 
 
+def _ports(params: dict) -> list[str]:
+    """``top-N``, ``all`` or an Nmap port list; Nmap's own default is top-1000."""
+    ports = optional(params, "ports")
+    if not ports or ports == "top-1000":
+        return []
+    if ports == "all":
+        return ["-p-"]
+    if ports.startswith("top-"):
+        return ["--top-ports", str(integer({"ports": ports[4:]}, "ports", 1, 65535, "ports (top-N)"))]
+    return ["-p", ports]
+
+
 def _nmap_scan(params: dict, results_dir: Path, *, extra_args: list[str], prefix: str) -> list[PlannedCommand]:
     network = required(params, "network")
     safe = safe_filename(network)
@@ -56,9 +72,12 @@ def _nmap_scan(params: dict, results_dir: Path, *, extra_args: list[str], prefix
     if rate:
         argv += ["--min-rate", rate]
     argv += list(extra_args)
-    ports = optional(params, "ports")
-    if ports and ports != "top-1000":
-        argv += ["-p", ports]
+    argv += _ports(params)
+    speed = choice(params, "speed", _SPEEDS)
+    if speed:
+        argv.append(f"-T{speed}")
+    argv += flag_number(params, "max_retries", "--max-retries", 0, 10)
+    argv += flag_if(params, "skip_ping", "-Pn")
     argv += [network, "-oA", str(results_dir / f"{prefix}{safe}"), "--webxml"]
     return [PlannedCommand(argv)]
 
@@ -87,7 +106,8 @@ def _nslookup_dig(params: dict, results_dir: Path) -> list[PlannedCommand]:
 
 def _gitleaks(params: dict, results_dir: Path) -> list[PlannedCommand]:
     repo = required(params, "git_repo")
-    argv = ["gitleaks", "detect", "-v", "--redact", "-s", repo,
+    # Finding secrets is a result, not a failed task.
+    argv = ["gitleaks", "detect", "-v", "--redact", "-s", repo, "--exit-code", "0",
             "-r", str(results_dir / f"gitleaks_{safe_filename(repo)}.json")]
     return [PlannedCommand(argv)]
 
@@ -96,13 +116,16 @@ MODULE = ServiceModule(
     name="active_info",
     title="Active Information Gathering",
     params=(
-        ParamSpec("network", "Target network (192.168.1.0/24)", required=True),
-        ParamSpec("domain", "Target domain"),
-        ParamSpec("pkt_fragment", "Nmap fragment mode", kind="choice", choices=("Yes", "No"), default="No"),
-        ParamSpec("mtu", "MTU, multiple of 8 (fragment mode only)", kind="int"),
-        ParamSpec("git_repo", "Git repo path", kind="path"),
-        ParamSpec("ports", "Port range or top-1000", default="top-1000"),
-        ParamSpec("rate", "Nmap min rate", default="1000"),
+        ParamSpec("network", "IP o red (192.0.2.0/28)", required=True),
+        ParamSpec("domain", "Dominio"),
+        ParamSpec("pkt_fragment", "Fragmentar paquetes", kind="choice", choices=("Yes", "No"), default="No"),
+        ParamSpec("mtu", "MTU, múltiplo de 8 (solo al fragmentar)", kind="int"),
+        ParamSpec("git_repo", "Carpeta del repositorio Git", kind="path"),
+        ParamSpec("ports", "Puertos (80,443 · 1-1024 · top-100 · all)", default="top-1000"),
+        ParamSpec("rate", "Paquetes por segundo, mínimo", default="1000"),
+        ParamSpec("speed", "Velocidad de Nmap (1 lento, 5 agresivo)", kind="choice", choices=_SPEEDS),
+        ParamSpec("max_retries", "Reintentos por puerto", kind="int"),
+        ParamSpec("skip_ping", "Tratar los equipos como activos (-Pn)", kind="choice", choices=YES_NO, default="No"),
     ),
 )
 
@@ -110,7 +133,7 @@ MODULE.add(ToolAction("host_discover", "Nmap host discovery", _host_discover,
                       ("network",), ("pkt_fragment", "mtu"), ("nmap",)))
 for _name, (_extra, _prefix, _summary) in _SCANS.items():
     MODULE.add(ToolAction(_name, _summary, partial(_nmap_scan, extra_args=_extra, prefix=_prefix),
-                          ("network",), ("ports", "rate"), ("nmap",)))
+                          ("network",), ("ports", "rate", "speed", "max_retries", "skip_ping"), ("nmap",)))
 MODULE.add(ToolAction("nslookup_dig", "DNS lookup with nslookup + dig", _nslookup_dig,
                       ("domain",), (), ("nslookup", "dig")))
 MODULE.add(ToolAction("gitleaks", "GitLeaks secret scanner", _gitleaks, ("git_repo",), (), ("gitleaks",)))

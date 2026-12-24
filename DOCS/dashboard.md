@@ -25,14 +25,39 @@ Algunas pruebas de Nmap (SYN, UDP, sistema operativo) necesitan privilegios.
 1. **Nuevo proyecto**: cliente y nombre, que será el título del informe.
 2. **Proyecto y alcance**: objetivos y fecha límite autorizados. Sin alcance vigente
    no arranca ninguna herramienta que alcance un objetivo.
-3. **Pruebas**: lanza herramientas y sigue su estado. «Ver / añadir» muestra la
+3. **Pruebas**: lanza las herramientas por fases (ver abajo) y sigue su estado. «Ver / añadir» muestra la
    salida, permite elegir las líneas que prueban algo, comentarlas y ocultar textos.
 4. **Hallazgos**: severidad o CVSS v3.1, impacto, recomendación y evidencias enlazadas.
 5. **Informe**: orden de las evidencias, textos y lista de lo que falta. «Abrir
    informe» e imprimir como PDF en A4 genera el documento final.
 
+### Fases de la prueba
+
+Reconocimiento, escaneo, enumeración, análisis de vulnerabilidades, explotación,
+post-explotación e informe. El objetivo se rellena con el alcance del proyecto.
+
+- **Ejecutar** lanza una herramienta con el perfil elegido. **Ejecutar fase** lanza
+  todas las que están listas, y **Ejecutar fases 1 a 4** lo hace con las cuatro.
+- Las marcadas como «Manual» no entran en esos lanzamientos: necesitan un dato, son
+  lentas o exigen una decisión. Ninguna de explotación se lanza de forma automática.
+- Hay como máximo tres tareas en marcha por proyecto; el resto espera. La cola está en
+  memoria: al cerrar el panel se pierde lo que no haya empezado.
+- **Perfiles**: Sigiloso, Equilibrado y Exhaustivo ajustan velocidad, hilos, puertos,
+  profundidad y severidades. Se definen en `services/phases.py`.
+- **Configurar** muestra todos los parámetros y el comando exacto, que puedes editar.
+  El programa no se puede cambiar y el alcance se comprueba al ejecutar. Los campos
+  secretos se ven como `{{header}}`; escribe el valor en su campo, no en el comando.
+
+Un comando editado admite las opciones habituales de cada herramienta. Se rechazan las
+que añaden objetivos, usan proxies o señuelos, ejecutan programas o prueban
+contraseñas. La lista está en `POLICIES`, en `utils/scope.py`.
+
+Nuclei usa por defecto un servidor externo para detectar fallos ciegos: el cliente
+contactará con él si es vulnerable. Se desactiva en Configurar o con el perfil Sigiloso.
+
 «Importar anteriores» añade tareas lanzadas sin proyecto. El panel ofrece las
-categorías de `services/`; el resto se usa desde la CLI con el proyecto activo:
+acciones de `services/`; el resto de explotación y la post-explotación se usan desde la
+CLI con el proyecto activo:
 
 ```text
 project                          # lista los proyectos

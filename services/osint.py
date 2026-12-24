@@ -11,18 +11,22 @@ from pathlib import Path
 from utils.validation import safe_filename
 
 from services.base import (
+    DNS_WORDLISTS,
     HTTPX,
     ParamSpec,
     PlannedCommand,
     ServiceModule,
     ToolAction,
     ToolInputError,
+    choice,
+    flag_number,
     optional,
     register_module,
     required,
 )
 
 _DEFAULT_DNS_WORDLIST = "/usr/share/dnsenum/dns.txt"  # shipped with dnsenum
+_DNS_TYPES = ("std", "axfr", "srv")
 
 
 def _amass_argv(domain: str) -> list[str]:
@@ -65,6 +69,7 @@ def _httpx(params: dict, results_dir: Path) -> list[PlannedCommand]:
         source_args = ["-u", domain]
         name = safe_filename(domain)
     argv = [HTTPX, *source_args, "-silent", "-title", "-status-code", "-content-length",
+            *flag_number(params, "threads", "-threads", 1, 500), *flag_number(params, "req_rate", "-rate-limit", 1, 10000),
             "-o", str(results_dir / f"httpx_{name}.txt")]
     return [PlannedCommand(argv)]
 
@@ -77,7 +82,7 @@ def _dns_enum(params: dict, results_dir: Path) -> list[PlannedCommand]:
 
 def _dns_recon(params: dict, results_dir: Path) -> list[PlannedCommand]:
     domain = required(params, "domain")
-    return [PlannedCommand(["dnsrecon", "-d", domain, "-t", "std",
+    return [PlannedCommand(["dnsrecon", "-d", domain, "-t", choice(params, "dns_type", _DNS_TYPES, "std"),
                             "--csv", str(results_dir / f"dnsrecon_{safe_filename(domain)}.csv")])]
 
 
@@ -115,17 +120,21 @@ MODULE = ServiceModule(
     name="osint",
     title="Advanced OSINT & Reconnaissance",
     params=(
-        ParamSpec("domain", "Target domain", required=True),
-        ParamSpec("urls_file", "Subdomains/URLs file for httpx", kind="path"),
-        ParamSpec("wordlist", "Wordlist path (dnsenum)", kind="path"),
+        ParamSpec("domain", "Dominio", required=True),
+        ParamSpec("urls_file", "Archivo con subdominios o URL", kind="path"),
+        ParamSpec("wordlist", "Lista de subdominios", kind="path", candidates=DNS_WORDLISTS),
+        ParamSpec("dns_type", "Consulta (std general, axfr transferencia de zona, srv servicios)", kind="choice",
+                  choices=_DNS_TYPES, default="std"),
+        ParamSpec("threads", "Hilos", kind="int"),
+        ParamSpec("req_rate", "Peticiones por segundo, máximo", kind="int"),
     ),
 )
 MODULE.add(ToolAction("amass", "Amass subdomain enumeration (passive)", _amass, ("domain",), (), ("amass",)))
 MODULE.add(ToolAction("amass_names", "Amass: list the subdomains already found", _amass_names, ("domain",), (), ("amass",)))
 MODULE.add(ToolAction("assetfinder", "AssetFinder subdomain enumeration", _assetfinder, ("domain",), (), ("assetfinder",)))
-MODULE.add(ToolAction("httpx", "httpx HTTP probing (domain or urls_file)", _httpx, (), ("domain", "urls_file"), (HTTPX,)))
+MODULE.add(ToolAction("httpx", "httpx HTTP probing (domain or urls_file)", _httpx, (), ("domain", "urls_file", "threads", "req_rate"), (HTTPX,)))
 MODULE.add(ToolAction("dns_enum", "dnsenum DNS enumeration", _dns_enum, ("domain",), ("wordlist",), ("dnsenum",)))
-MODULE.add(ToolAction("dns_recon", "dnsrecon DNS enumeration", _dns_recon, ("domain",), (), ("dnsrecon",)))
+MODULE.add(ToolAction("dns_recon", "dnsrecon DNS enumeration", _dns_recon, ("domain",), ("dns_type",), ("dnsrecon",)))
 for _name, (_summary, _builder) in _SINGLES.items():
     MODULE.add(ToolAction(_name, _summary, partial(_single, builder=_builder), ("domain",), (),
                           ("getallurls" if _name == "gau" else _name,)))

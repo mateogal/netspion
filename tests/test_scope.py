@@ -145,6 +145,37 @@ class TargetTests(ScopeCase):
             with self.subTest(option=option):
                 self.blocked("sqlmap", "-u", "http://lab.htb/", option)
 
+    def test_hand_edited_commands(self):
+        for argv in (("nmap", "-Pn", "-T4", "-p80,443", "-pU:53,T:1-100", "--max-retries=2", "--open", "192.0.2.1"),
+                     ("ffuf", "-u", "http://lab.htb/FUZZ", "-w", "w", "-mc", "200,301", "-H", "X-Test: 1", "-ac"),
+                     ("gobuster", "dir", "--url=http://lab.htb/", "-w", "w", "-x", "php", "-k"),
+                     ("katana", "-u", "http://lab.htb/", "-fs", "fqdn"), ("nuclei", "-u", "http://lab.htb/", "-tags", "cve"),
+                     ("nslookup", "-type=mx", "lab.htb"), ("dig", "lab.htb", "MX", "+short")):
+            with self.subTest(argv=argv):
+                self.allowed(*argv)
+        ok = "http://lab.htb/"
+        for argv in (("nmap", "-iR", "5", "192.0.2.1"), ("nmap", "-D", "198.51.100.1", "192.0.2.1"),
+                     ("nmap", "--proxies", "http://192.0.2.1", "192.0.2.1"), ("nmap", "-p80", "198.51.100.1"),
+                     ("nmap", "--script-args", "newtargets", "192.0.2.1"), ("nmap", "-sI", "192.0.2.2", "192.0.2.1"),
+                     ("nmap", "--exclude", "--iL=x", "198.51.100.1"),
+                     ("gobuster", "dir", "--url=http://example.com/", "-w", "w"),
+                     ("gobuster", "dns", "--domain", "lab.htb", "-c", "--domain=example.com", "-w", "w"),
+                     ("wpscan", "--url", ok, "-e", "--url=http://example.com/"), ("wpscan", "--url", ok, "-e", "--ur=example.com"),
+                     ("wpscan", "--url", ok, "-P", "w"), ("wpscan", "--url", ok, "--proxy", "http://example.com"),
+                     ("ffuf", "-u", ok, "-input-cmd", "id"), ("ffuf", "-u", ok, "-x", "http://example.com"),
+                     ("ffuf", "-u", ok, "-H", "-u", "http://example.com/"), ("katana", "-u", ok, "-fs", "rdn"),
+                     ("katana", "-u", ok, "-ns"), ("nuclei", "-u", ok, "-l", "hosts.txt"),
+                     ("nuclei", "-u", ok, "-u", "http://example.com"), ("dnsrecon", "-d", "lab.htb", "-r", "198.51.100.0/24")):
+            with self.subTest(argv=argv):
+                self.blocked(*argv)
+
+    def test_refused_options_are_named_only_when_no_secret_can_be_attached(self):
+        self.blocked("nmap", "--proxies", "x", "192.0.2.1", reason="option --proxies")
+        self.blocked("ffuf", "-u", "http://lab.htb/", "-x", "p", reason="option -x")
+        with self.assertRaises(scope.ScopeError) as caught:
+            scope.enforce(["hydra", "-l", "u", "-pfixturesecret", "192.0.2.1", "ssh"], self.root)
+        self.assertNotIn("fixturesecret", str(caught.exception))
+
     def test_interfaces_and_radios(self):
         self.allowed("responder", "-I", "tun0", "-Pv")
         self.blocked("responder", "-I", "eth0", "-Pv", reason="vpn_interface")

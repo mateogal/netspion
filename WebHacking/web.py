@@ -54,7 +54,7 @@ class WebHacking(BaseShell):
 
     def do_find_subdomains_gb(self, arg):
         "Subdomain finder (GoBuster DNS)"
-        self.run_action("find_subdomains_gb")
+        self.run_action("find_subdomains_gb", dns_wordlist=self.dns_wordlist or self.wordlist)
 
     def do_find_url_directories(self, arg):
         "URL directory/file brute force (GoBuster dir)"

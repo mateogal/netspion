@@ -22,6 +22,8 @@ reimplementan escáneres ni se ejecutan herramientas ofensivas durante los tests
 | utils/projects.py | Proyectos de cliente: alcance, tareas, evidencias y hallazgos |
 | utils/evidence.py | Lectura acotada y segura de logs para informes y panel |
 | dashboard/ | Panel web local, solo biblioteca estándar; ver [panel](dashboard.md) |
+| services/phases.py | Fases del pentest y perfiles de intensidad: solo datos sobre las acciones |
+| dashboard/launch_queue.py | Cola en memoria que lanza una fase con un máximo de tareas a la vez |
 | Reporting/client_report.py | Informe HTML del proyecto, preparado para PDF |
 | Reporting/reporting.py | Reportes y CSV desde el registro canónico |
 | Wifi/portal.py | Sesiones aisladas y configuración del portal de laboratorio |

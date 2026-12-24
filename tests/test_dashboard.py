@@ -91,6 +91,61 @@ class DashboardTests(_cases.ProjectCase):
                     self.assertIn(text, body["error"])
             popen.assert_not_called()
 
+    def test_catalog_covers_the_phases(self):
+        status, body = self.request("GET", "/api/catalog")
+        self.assertEqual((status, body["phases"][0]["name"], body["phases"][-1]["name"]), (200, "recon", "report"))
+        self.assertEqual([p["name"] for p in body["profiles"]], ["stealth", "balanced", "deep"])
+
+    def test_plan_shows_the_command_without_the_secrets(self):
+        self.scope()
+        body = {"module": "web", "action": "nuclei", "params": {"url": "http://lab.htb/", "header": "X-Key: fixture-secret"}}
+        status, plan = self.request("POST", f"/api/projects/{self.id}/plan", body)
+        self.assertEqual((status, plan["commands"][0]["problem"]), (200, ""))
+        self.assertIn("'{{header}}'", plan["commands"][0]["text"])
+        self.assertNotIn("fixture-secret", str(plan))
+        body["params"]["url"] = "http://example.com/"
+        self.assertIn("outside scope", self.request("POST", f"/api/projects/{self.id}/plan", body)[1]["commands"][0]["problem"])
+
+    def test_edited_commands_keep_the_program_the_scope_and_the_secrets_apart(self):
+        self.scope()
+        run = f"/api/projects/{self.id}/run"
+        body = {"module": "web", "action": "nuclei", "params": {"url": "http://lab.htb/", "header": "X-Key: fixture-secret"}}
+        with patch.object(rt, "runBackground", return_value=rt.ProcessRecord) as launch, \
+             patch.object(rt.ProcessRecord, "task_id", "t", create=True):
+            status, _ = self.request("POST", run, {**body, "commands": ["nuclei -u http://lab.htb/ -tags 'a b' -H '{{header}}'"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(launch.call_args.args[0],
+                         ["nuclei", "-u", "http://lab.htb/", "-tags", "a b", "-H", "X-Key: fixture-secret"])
+        self.assertEqual(launch.call_args.kwargs["context"], projects.context(self.id))
+        with patch.object(rt.subprocess, "Popen") as popen:
+            for commands, code, text in ((["nmap 192.0.2.1"], 400, "empezar por nuclei"), (["nuclei 'x"], 400, "comillas"),
+                                         ([""], 400, "empezar por"), ([], 400, "no válidos"), ("nuclei", 400, "no válidos"),
+                                         (["nuclei -u http://lab.htb/ -H '{{cookies}}'"], 400, "secreto"),
+                                         (["nuclei -u http://example.com/"], 409, "outside scope"),
+                                         (["nuclei -u http://lab.htb/ -proxy http://example.com"], 409, "does not cover"),
+                                         (["nuclei -u http://lab.htb/; id"], 409, "")):
+                with self.subTest(commands=commands):
+                    status, answer = self.request("POST", run, {**body, "commands": commands})
+                    self.assertEqual(status, code)
+                    self.assertIn(text, answer["error"])
+            popen.assert_not_called()
+
+    def test_a_phase_is_queued_whole_or_not_at_all(self):
+        queue, whois = f"/api/projects/{self.id}/queue", {"module": "passive_info", "action": "whois", "params": {"domain": "lab.htb"}}
+        with patch.object(self.web.queue, "add") as add:
+            for items in ([], "x", [5], [whois, {**whois, "params": {"domain": ""}}], [whois, {**whois, "action": "nope"}]):
+                with self.subTest(items=items):
+                    self.assertEqual(self.request("POST", queue, {"items": items})[0], 400)
+            add.assert_not_called()
+        # No scope yet: the refusal at launch time reaches the page.
+        self.assertEqual(self.request("POST", queue, {"items": [whois]})[0], 200)
+        deadline = time.monotonic() + 10
+        while not (view := self.request("GET", f"/api/projects/{self.id}")[1]["queue"])["errors"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(view["waiting"], [])
+        self.assertIn("No scope file", view["errors"][0])
+        self.assertEqual(self.request("POST", queue + "-clear", {})[0], 200)
+
     def test_whole_flow_from_launch_to_report(self):
         action = REGISTRY["passive_info"].actions["whois"]
         command = PlannedCommand([sys.executable, "-c", "print('resultado <1>')"])

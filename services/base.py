@@ -24,6 +24,15 @@ from typing import Callable, Sequence
 # ProjectDiscovery's httpx as Kali packages it; /usr/bin/httpx there is an
 # unrelated Python HTTP client.
 HTTPX = "httpx-toolkit"
+YES_NO = ("No", "Yes")
+
+# Preferred first. Kali installs none of the big collections by default, so the
+# last ones are small lists that come with other tools.
+DNS_WORDLISTS = ("/usr/share/seclists/Discovery/DNS/subdomains-top1million-20000.txt",
+                 "/etc/theHarvester/wordlists/dns-names.txt", "/usr/share/dnsenum/dns.txt")
+WEB_WORDLISTS = ("/usr/share/seclists/Discovery/Web-Content/raft-medium-words.txt",
+                 "/usr/share/dirb/wordlists/common.txt", "/usr/share/wordlists/dirb/common.txt",
+                 "/usr/share/nmap/nselib/data/http-folders.txt")
 
 
 class ToolInputError(ValueError):
@@ -41,6 +50,7 @@ class ParamSpec:
     choices: tuple[str, ...] = ()
     default: str = ""
     secret: bool = False  # mask in UIs; never echo or persist the value
+    candidates: tuple[str, ...] = ()  # files a UI may offer as default if they exist
 
 
 @dataclass(frozen=True)
@@ -155,6 +165,33 @@ def choice(params: dict, name: str, choices: Sequence[str], default: str = "") -
     if value not in choices:
         raise ToolInputError(f"{name} must be one of: {', '.join(choices)}")
     return value
+
+
+def flag_value(params: dict, name: str, flag: str) -> list[str]:
+    """``[flag, value]`` when the optional parameter was given, else nothing."""
+    value = optional(params, name)
+    return [flag, value] if value else []
+
+
+def flag_number(params: dict, name: str, flag: str, minimum: int, maximum: int) -> list[str]:
+    if not optional(params, name):
+        return []
+    return [flag, str(integer(params, name, minimum, maximum))]
+
+
+def flag_if(params: dict, name: str, flag: str) -> list[str]:
+    """``[flag]`` when a Yes/No parameter is Yes."""
+    return [flag] if choice(params, name, YES_NO, "No") == "Yes" else []
+
+
+def flag_header(params: dict, flag: str = "-H") -> list[str]:
+    """An HTTP header for authenticated tests, e.g. ``Authorization: Bearer …``."""
+    value = verbatim(params, "header").strip()
+    if not value:
+        return []
+    if ":" not in value and not value.startswith("{{"):
+        raise ToolInputError("header must look like 'Name: value'")
+    return [flag, _reject_control(value, "header")]
 
 
 def integer(

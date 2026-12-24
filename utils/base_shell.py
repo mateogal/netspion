@@ -67,6 +67,11 @@ class BaseShell(cmd2.Cmd):
             "Type help or ? to list commands.\n"
         )
 
+        # Every parameter the service actions read can be set; adapters replace
+        # the ones they want with their own default or completion.
+        for spec in self.service_module.params if self.service_module else ():
+            self.set_str(spec.name, "", spec.label)
+
         # ── common settables ──────────────────────────────────────────
         self.default_category = "cmd2 Built-in Commands"
         for key in _BUILTIN_REMOVE:

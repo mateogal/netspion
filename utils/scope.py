@@ -273,46 +273,96 @@ class Policy:
     positional: object = None          # check for positional arguments
     max_positional: int | None = None  # later positionals are not targets
     lax: bool = False                  # sqlmap: accept operator options, see _sqlmap
+    pattern: object = None             # further arguments that are complete and harmless
 
 
-def _policy(targets=None, values="", switches="", words="", positional=None, checked=None, lax=False):
+def _policy(targets=None, values="", switches="", words="", positional=None, checked=None, lax=False,
+            pattern=None):
     return Policy(targets or {}, frozenset(values.split()), frozenset(switches.split()),
-                  frozenset(words.split()), positional, checked, lax)
+                  frozenset(words.split()), positional, checked, lax,
+                  re.compile(pattern) if pattern else None)
 
 
 def _ignored(scope: Scope, value: str, cwd: Path) -> None:
     """A positional that is not a target, such as a wordlist."""
 
 
+# Operators may edit a command before launching it, so these lists cover the usual
+# professional options. Left out on purpose: anything that adds or loads targets
+# (-iL, -l, --resume), sends traffic through or to someone else (proxies, decoys,
+# resolvers), runs programs (ffuf -input-cmd) or guesses passwords (wpscan -P).
 POLICIES: dict[str, Policy] = {
     # Recon
-    "nmap": _policy(values="--min-rate --version-intensity --script -p --mtu -oA",
-                    switches="-v --reason -sn -PS -sS -sT -sU -sV -A -O --osscan-guess -p- --webxml",
-                    positional=_host),
-    "nslookup": _policy(switches="-q=any", positional=_host),
-    "dig": _policy(words="ANY +trace", positional=_host),
+    "nmap": _policy(values="""--min-rate --max-rate --version-intensity --script -p --top-ports --port-ratio
+                        --exclude-ports --exclude --mtu --max-retries --host-timeout --script-timeout --scan-delay
+                        --max-scan-delay --min-rtt-timeout --max-rtt-timeout --initial-rtt-timeout --min-parallelism
+                        --max-parallelism --min-hostgroup --max-hostgroup -g --source-port --data-length --ttl
+                        -oA -oN -oX -oG""",
+                    switches="""-v -vv -d --reason --open -n -R -r -F -f -6 -Pn -sn -sC -sS -sT -sU -sV -sA -sW -sM -sN
+                        -sF -sX -sY -sO -PS -PA -PU -PE -PP -PM -PR -A -O --osscan-guess --osscan-limit --traceroute
+                        --version-light --version-all --defeat-rst-ratelimit -p- --webxml""",
+                    pattern=r"-T[0-5]|-p[TUS]?:?[0-9][0-9,:TUS-]*|-P[SAU][0-9][0-9,-]*", positional=_host),
+    "nslookup": _policy(switches="-q= -type=", positional=_host),
+    "dig": _policy(words="ANY A AAAA MX NS TXT SOA CNAME SRV CAA +trace +short", positional=_host),
     "whois": _policy(positional=_host),
     "theharvester": _policy({"-d": _host}, "-l -f -b"),
-    "amass": _policy({"-d": _host}, switches="-passive -rigid -names -nocolor", words="enum subs"),
+    "amass": _policy({"-d": _host}, "-timeout", "-passive -rigid -names -nocolor -silent -v -ip -ipv4 -ipv6 -show -summary", words="enum subs"),
     "assetfinder": _policy(switches="--subs-only", positional=_host),
-    "dnsenum": _policy(values="-f -o --threads --scrap --pages", switches="--noreverse", positional=_host),
-    "dnsrecon": _policy({"-d": _host}, "-t --csv"),
+    "dnsenum": _policy(values="-f --file -o --output --threads --scrap --pages -t --timeout",
+                       switches="--noreverse --nocolor -r --recursion -v --verbose", positional=_host),
+    "dnsrecon": _policy({"-d": _host}, "-t --type -D --dictionary --threads --lifetime -c --csv -j --json -x --xml",
+                        "-a -f -k -z --tcp --iw -v"),
     "sublist3r": _policy({"-d": _host}, "-o"),
     "findomain": _policy({"-t": _host}, "-u"),
     "getallurls": _policy(values="--o", positional=_host),
     "waybackurls": _policy(positional=_host),
-    "subfinder": _policy({"-d": _host}, "-o", "-oJ"),
+    "subfinder": _policy({"-d": _host}, "-o -s -sources -es -exclude-sources -rl -rate-limit -t -timeout -max-time",
+                         "-oJ -all -recursive -silent -v -nc -cs -duc"),
     # Web
-    "gobuster": _policy({"--domain": _host, "-u": _url}, "-w -o", words="dns dir"),
-    "ffuf": _policy({"-u": _url, "-request": _request_file}, "-w -o -request-proto", "-recursion"),
-    "nuclei": _policy({"-u": _url}, "-o -t -id"),
-    "httpx-toolkit": _policy({"-u": _url, "-l": _target_file}, "-o",
-                             "-silent -title -status-code -web-server -content-length"),
-    "katana": _policy({"-u": _url}, "-d -o"),
-    "wpscan": _policy({"--url": _url}, "-e --cookie-string", "--random-user-agent"),
-    "commix": _policy({"-u": _url}, "--level --cookie --data", "--output-dir="),
-    "whatweb": _policy(switches="-v --log-verbose=", positional=_url),
-    "wafw00f": _policy(values="-o", positional=_url),
+    # -c, -d and -r change meaning between gobuster modes, so only long names.
+    "gobuster": _policy({"--domain": _host, "--do": _host, "-u": _url, "--url": _url},
+                        """-w --wordlist -o --output -t --threads --timeout --to --delay -x --extensions -s --status-codes
+                        -b --status-codes-blacklist --exclude-length --xl -H --headers --cookies -a --useragent -m --method
+                        -U --username -P --password --retry-attempts --protocol""",
+                        """-k --no-tls-validation --follow-redirect -e --expanded -q --quiet -n --no-status -f --add-slash
+                        --random-agent --discover-backup --db --no-error --no-progress --no-color --force --wildcard
+                        --check-cname --retry --hide-length""", words="dns dir"),
+    "ffuf": _policy({"-u": _url, "-request": _request_file},
+                    """-w -o -of -request-proto -H -X -b -d -t -rate -p -timeout -maxtime -maxtime-job -recursion-depth
+                    -recursion-strategy -e -enc -mode -mc -ml -mmode -mr -ms -mt -mw -fc -fl -fmode -fr -fs -ft -fw -acc
+                    -acs""",
+                    "-recursion -ac -ach -c -v -s -r -ic -D -raw -http2 -sa -se -sf -noninteractive -ignore-body"),
+    "nuclei": _policy({"-u": _url},
+                      """-o -output -t -templates -id -template-id -eid -exclude-id -s -severity -es -exclude-severity -tags
+                      -etags -exclude-tags -pt -type -ept -exclude-type -et -H -header -rl -rate-limit -c -concurrency
+                      -timeout -retries -max-time""",
+                      """-as -automatic-scan -ni -no-interactsh -nc -no-color -silent -v -verbose -stats -j -jsonl -duc
+                      -disable-update-check -fr -follow-redirects"""),
+    "httpx-toolkit": _policy({"-u": _url, "-l": _target_file},
+                             """-o -output -t -threads -rl -rate-limit -timeout -retries -H -header -ports -mc -match-code
+                             -fc -filter-code -x""",
+                             """-silent -title -status-code -sc -web-server -server -content-length -cl -content-type -ct
+                             -tech-detect -td -location -method -ip -cname -favicon -jarm -probe -response-time -rt
+                             -line-count -lc -word-count -wc -tls-grab -follow-redirects -fr -json -j -no-color -nc -v
+                             -verbose -stats -duc"""),
+    # "-fs fqdn" keeps the crawl on the given host; other scopes are refused.
+    "katana": _policy({"-u": _url},
+                      """-d -depth -o -output -rl -rate-limit -c -concurrency -timeout -retry -ct -crawl-duration -kf
+                      -known-files -H -headers -em -extension-match -ef -extension-filter -mr -match-regex -fr
+                      -filter-regex -f -field -s -strategy""",
+                      """-fs -field-scope -jc -js-crawl -jsl -jsluice -td -tech-detect -silent -v -verbose -nc -no-color -j
+                      -jsonl -iqp -ignore-query-params -dr -disable-redirects -pc -path-climb -duc""", words="fqdn"),
+    "wpscan": _policy({"--url": _url},
+                      """-e --enumerate --cookie-string --api-token --http-auth --detection-mode --plugins-detection
+                      --themes-detection --users-detection --plugins-version-detection -t --max-threads --throttle
+                      --request-timeout --connect-timeout --user-agent --ua --format -f -o --output""",
+                      """--random-user-agent --stealthy --disable-tls-checks --force --no-banner --no-update --update
+                      --ignore-main-redirect -v --verbose"""),
+    "commix": _policy({"-u": _url}, "--level --cookie --data", "--batch --ignore-stdin --output-dir="),
+    "whatweb": _policy(values="-a --aggression -H --header -U --user-agent -c --cookie -t --max-threads --open-timeout --read-timeout",
+                       switches="-v -q --quiet --no-errors --color= --log-verbose= --log-json= --log-brief=", positional=_url),
+    "wafw00f": _policy(values="-o --output -f --format -T --timeout", switches="-a --findall -v -r --noredirect",
+                       positional=_url),
     "lbd": _policy(positional=_host),
     "sqlmap": _policy({"-u": _url, "-r": _request_file, "-l": _request_file}, lax=True),
     # Windows networks
@@ -402,27 +452,51 @@ def _sqlmap_option(option: str) -> None:
         raise ScopeError("sqlmap options cannot add or load another target")
 
 
+def _hides_target(policy: Policy, value: str) -> bool:
+    """Whether the "value" of an option is really a target option.
+
+    Some options take an optional value, and tools accept abbreviated long names.
+    """
+    name = value.split("=", 1)[0]
+    return name in policy.targets or name.startswith("--") and len(name) > 2 and any(
+        option.startswith(name) for option in policy.targets)
+
+
+def _shown(option: str) -> str:
+    """An option's name for a message, unless a secret could be attached to it."""
+    name = option.split("=", 1)[0]
+    return f"option {name}" if re.fullmatch(r"--[a-z][a-z-]*|-[A-Za-z]{1,2}", name) else "an option"
+
+
 def _check_policy(policy: Policy, argv: Sequence[str], scope: Scope, cwd: Path) -> int:
     checked = positionals = 0
     index = 1
     while index < len(argv):
         part = argv[index]
         index += 1
-        if part in policy.targets or part in policy.values:
+        name, assigned, value = part.partition("=")
+        if assigned and part.startswith("--") and (name in policy.targets or name in policy.values):
+            if name in policy.targets:
+                policy.targets[name](scope, value, cwd)
+                checked += 1
+        elif part in policy.targets or part in policy.values:
             if index >= len(argv):
                 raise ScopeError("an option is missing its value")
             if part in policy.targets:
                 policy.targets[part](scope, argv[index], cwd)
                 checked += 1
+            elif _hides_target(policy, argv[index]):
+                raise ScopeError(f"{_shown(part)} is missing its value")
             index += 1
         elif part in policy.words or part in policy.switches or any(
-                option.endswith("=") and part.startswith(option) for option in policy.switches):
+                option.endswith("=") and part.startswith(option) for option in policy.switches) or (
+                policy.pattern and policy.pattern.fullmatch(part)):
             continue
         elif policy.lax:
             if part.startswith("-"):
                 _sqlmap_option(part)
         elif part.startswith("-"):
-            raise ScopeError("it uses an option the scope policy does not cover")
+            raise ScopeError(f"it uses {_shown(part)}, which the scope policy does not cover")
         elif policy.positional is None:
             raise ScopeError("it has an argument the scope policy does not cover")
         else:

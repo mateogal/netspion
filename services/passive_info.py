@@ -10,7 +10,7 @@ from pathlib import Path
 
 from utils.validation import safe_filename
 
-from services.base import ParamSpec, PlannedCommand, ServiceModule, ToolAction, required, register_module
+from services.base import ParamSpec, PlannedCommand, ServiceModule, ToolAction, optional, required, register_module
 
 
 def _whois(params: dict, results_dir: Path) -> list[PlannedCommand]:
@@ -23,18 +23,20 @@ def _theharvester(params: dict, results_dir: Path) -> list[PlannedCommand]:
     domain = required(params, "domain")
     limit = required(params, "limit")
     report = str(results_dir / safe_filename(domain)) + os.sep
-    return [PlannedCommand(["theHarvester", "-d", domain, "-l", limit, "-f", report, "-b", "all"])]
+    return [PlannedCommand(["theHarvester", "-d", domain, "-l", limit, "-f", report,
+                            "-b", optional(params, "sources") or "all"])]
 
 
 MODULE = ServiceModule(
     name="passive_info",
     title="Passive Information Gathering",
     params=(
-        ParamSpec("domain", "Target Domain", required=True),
-        ParamSpec("limit", "theHarvester result limit", default="500"),
+        ParamSpec("domain", "Dominio", required=True),
+        ParamSpec("limit", "Límite de resultados", default="500"),
+        ParamSpec("sources", "Fuentes separadas por comas (all, crtsh, …)", default="all"),
     ),
 )
 MODULE.add(ToolAction("whois", "WHOIS lookup", _whois, ("domain",), (), ("whois",)))
-MODULE.add(ToolAction("theharvester", "theHarvester OSINT", _theharvester, ("domain", "limit"), (), ("theHarvester",)))
+MODULE.add(ToolAction("theharvester", "theHarvester OSINT", _theharvester, ("domain", "limit"), ("sources",), ("theHarvester",)))
 
 register_module(MODULE)
