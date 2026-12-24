@@ -19,6 +19,7 @@ from services import active_info as _active_info  # noqa: F401  registers the mo
 from services import passive_info as _passive_info  # noqa: F401
 from services import evasion as _evasion  # noqa: F401
 from services import osint as _osint  # noqa: F401
+from services import web as _web  # noqa: F401
 
 __all__ = [
     "ParamSpec",

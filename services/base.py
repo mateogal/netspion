@@ -123,6 +123,16 @@ def optional(params: dict, name: str, label: str | None = None) -> str:
     return _reject_control(value, label or name) if value else ""
 
 
+def verbatim(params: dict, name: str) -> str:
+    """Return opaque data (POST bodies, cookies, passwords) without altering it.
+
+    Whitespace and newlines may be significant; the process boundary still
+    rejects NUL bytes.
+    """
+    value = params.get(name)
+    return "" if value is None else str(value)
+
+
 def choice(params: dict, name: str, choices: Sequence[str], default: str = "") -> str:
     value = _clean(params.get(name)) or default
     if value not in choices:

@@ -154,5 +154,27 @@ class OsintPlannerTests(unittest.TestCase):
                          ["amass", "assetfinder", "sublist3r", "dnsenum", "gau"])
 
 
+class WebPlannerTests(unittest.TestCase):
+    def argv(self, action, **params):
+        from services.web import MODULE as WEB
+        return WEB.actions[action].plan({"url": "http://web.htb", **params}, ROOT)[0].argv
+
+    def test_commix_preserves_multiline_body_and_option_order(self):
+        body = " a=1\r\nb=2 "
+        self.assertEqual(self.argv("commix", log_level="2", cookies="s=1", bodyData=body), [
+            "commix", "-u", "http://web.htb", "--level", "2", "--cookie", "s=1",
+            "--data", body, "--output-dir=" + str(ROOT) + os.sep])
+
+    def test_wpscan_cookie_is_optional(self):
+        self.assertNotIn("--cookie", self.argv("wpscan"))
+        argv = self.argv("wpscan", cookies="s=1")
+        self.assertEqual(argv[argv.index("--cookie") + 1], "s=1")
+
+    def test_wordlist_tools_require_wordlist(self):
+        for action in ("find_url_directories", "fuzzing_url_params"):
+            with self.subTest(action=action), self.assertRaises(ToolInputError):
+                self.argv(action)
+
+
 if __name__ == "__main__":
     unittest.main()
