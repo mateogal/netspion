@@ -111,24 +111,29 @@ class PasswordCrackingShell(BaseShell):
 
     # ── Hydra (online brute-force) ────────────────────────────────────
 
+    def _hydra(self, *credentials):
+        """While 'port' keeps its default, 22, hydra uses the usual port of the service."""
+        try:
+            port = valid_port(self.port)
+        except ValueError:
+            self.perror("Hydra needs a 'port' between 1 and 65535.")
+            return
+        self.run([
+            "hydra", *credentials, *([] if port == 22 else ["-s", str(port)]),
+            "-o", self.resultsPath + f"hydra_{safe_filename(self.target)}_{safe_filename(self.service)}.txt",
+            self.target, self.service,
+        ])
+
     def do_hydra_bf(self, arg):
-        "Hydra online brute-force"
+        "Hydra online brute-force (usual port of the service while 'port' keeps its default, 22)"
         if check_vars([{"name": "target", "value": self.target}, {"name": "user", "value": self.user}, {"name": "wordlist", "value": self.wordlist}]):
-            self.run([
-                "hydra", "-l", self.user, "-P", self.wordlist,
-                "-o", self.resultsPath + f"hydra_{safe_filename(self.target)}_{safe_filename(self.service)}.txt",
-                self.target, self.service,
-            ])
+            self._hydra("-l", self.user, "-P", self.wordlist)
 
     def do_hydra_userlist(self, arg):
         "Hydra with userlist + passlist"
         if check_vars([{"name": "target", "value": self.target}, {"name": "wordlist", "value": self.wordlist}]):
             usr_file = input("Username list path: ").strip()
-            self.run([
-                "hydra", "-L", usr_file, "-P", self.wordlist,
-                "-o", self.resultsPath + f"hydra_{safe_filename(self.target)}_{safe_filename(self.service)}.txt",
-                self.target, self.service,
-            ])
+            self._hydra("-L", usr_file, "-P", self.wordlist)
 
     # ── Crowbar ───────────────────────────────────────────────────────
 

@@ -246,7 +246,7 @@ class AdapterCoverageTests(ScopeCase):
             cert_file=str(files["cert.pfx"]), hash_file="hashes.txt", request_file=str(request),
             targets_input_file=str(relay), git_repo=str(self.root), search_query="fixture", output_format="raw",
             artifact_sha256="a" * 64, adapter="wlan0", wifi_bssid=bssid, channel="6", wpa_type="2",
-            cookies="a=b", bodyData="x=1", log_level="2")
+            cookies="a=b", bodyData="x=1", log_level="2", port="2222")
         results = []
         for number, (module, name) in enumerate(SHELLS):
             with patch.object(rt, "DEFAULT_RESULTS_ROOT", self.root / f"results-{address[-1]}-{number}"):

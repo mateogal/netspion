@@ -388,7 +388,7 @@ POLICIES: dict[str, Policy] = {
     "enum4linux-ng": _policy(switches="-A", positional=_host),
     "kerbrute": _policy({"-d": _host, "--dc": _host}, words="userenum", positional=_ignored),
     # Online authentication
-    "hydra": _policy(values="-l -L -P -o", positional=_host, checked=1),
+    "hydra": _policy(values="-l -L -P -o -s", positional=_host, checked=1),
     "crowbar": _policy({"-s": _host}, "-b -p -u -C -k"),
     # Wi-Fi tools that transmit to a chosen network
     "aireplay-ng": _policy({"-a": _bssid}, "-0 -c", positional=_ignored),

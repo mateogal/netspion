@@ -108,6 +108,24 @@ class ShellTests(unittest.TestCase):
         shell.run.assert_not_called()
         self.assertEqual(shell.perror.call_count, 4)
 
+    def test_hydra_respects_the_port(self):
+        shell = self.construct("Passwords.password_crack", "PasswordCrackingShell")
+        shell.run, shell.perror = Mock(), Mock()
+        shell.target, shell.user, shell.wordlist = "192.0.2.1", "user", "words.txt"
+        for command in (shell.do_hydra_bf, shell.do_hydra_userlist):
+            for service, port, expected in (("ssh", "22", []), ("ftp", "22", []), ("ssh", "2222", ["-s", "2222"])):
+                with self.subTest(command=command.__name__, port=port), patch("builtins.input", return_value="users.txt"):
+                    shell.service, shell.port = service, port
+                    command("")
+                    argv = shell.run.call_args.args[0]
+                    self.assertEqual(argv[5:argv.index("-o")], expected)
+                    self.assertEqual(argv[-2:], ["192.0.2.1", service])
+        shell.run.reset_mock()
+        shell.port = "70000"
+        shell.do_hydra_bf("")
+        shell.run.assert_not_called()
+        shell.perror.assert_called_once()
+
     def test_hashcat_uses_the_rules_that_exist(self):
         module = importlib.import_module("Passwords.password_crack")
         shell = self.construct("Passwords.password_crack", "PasswordCrackingShell")
