@@ -70,14 +70,17 @@ async function route() {
   schedule();
 }
 
+// The open project in the shape of the list, for the actions both share.
+const ownSummary = () => ({ id: project.id, name: project.details.name, client: project.details.client, archived: project.archived,
+  running: running().length, tasks: project.tasks.length, findings: project.findings.length });
+
 function render() {
   const d = project.details, siblings = state.projects.filter((p) => plain(p.client) === plain(d.client) && (!p.archived || p.id === project.id));
-  const summary = { id: project.id, name: d.name, client: d.client, archived: project.archived, running: running().length };
   const client = siblings.length > 1 ? menu(`Proyectos de ${d.client}`, () => siblings.map((p) => [p.name, () => visit(`#/${p.id}/tests`)]),
     h("button", { type: "button", class: "crumb" }, d.client, icon("chevron"))) : h("span", {}, d.client);
   const body = { tests: renderTests, cves: renderCves, results: renderResults, findings: renderFindings, report: renderReport, setup: renderSetup }[tab]();
   fill($("main"), topbar(), h("div", { class: "crumbs" }, link("#", {}, "Proyectos"), h("span", { "aria-hidden": "true" }, "/"), client),
-    h("div", { class: "head" }, h("h1", {}, d.name), h("div", { id: "head-pills", class: "row grow" }), projectMenu(summary)),
+    h("div", { class: "head" }, h("h1", {}, d.name), h("div", { id: "head-pills", class: "row grow" }), projectMenu(ownSummary())),
     h("nav", { id: "tabs", class: "tabs", "aria-label": "Secciones del proyecto" }), ...body);
   fillHead();
 }
@@ -121,6 +124,7 @@ async function pulse() {
       if (tab === "results" && $("results")) fillResults();
     } else if (!project && !id && changed) fillHome();
   } catch (error) {
+    if (id && (!project || project.id !== id)) return schedule(); // it was closed or deleted meanwhile
     $("offline").textContent = error.status === 401 ? "El panel se reinició: abre la dirección nueva que aparece en la terminal." : error.message;
     $("offline").hidden = false;
   }
@@ -632,7 +636,10 @@ function renderSetup() {
     }, h("div", { class: "grid" }, Object.entries(parts).map(([k, v]) => field(labels[k], v))), h("button", { class: "primary" }, "Guardar datos"))),
     h("section", { class: "panel row" }, h("div", { class: "grow" }, h("h2", {}, project.archived ? "Proyecto archivado" : "Archivar proyecto"),
       h("p", { class: "muted" }, "Un proyecto archivado sale de la lista principal. No se borra nada y puedes recuperarlo cuando quieras.")),
-    h("button", { type: "button", onclick: act(() => setArchived({ id: project.id, running: running().length }, !project.archived)) }, project.archived ? "Sacar del archivo" : "Archivar"))];
+    h("button", { type: "button", onclick: act(() => setArchived([ownSummary()], !project.archived)) }, project.archived ? "Sacar del archivo" : "Archivar")),
+    h("section", { class: "panel row" }, h("div", { class: "grow" }, h("h2", {}, "Eliminar proyecto"),
+      h("p", { class: "muted" }, "Borra para siempre sus pruebas, resultados, hallazgos e informes guardados.")),
+    h("button", { type: "button", class: "bad", onclick: () => confirmDelete(project.details.name, [ownSummary()]) }, "Eliminar…"))];
 }
 
 // ── Start ───────────────────────────────────────────────────────────────────

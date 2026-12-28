@@ -76,21 +76,60 @@ async function reloadState() {
   if (!project) renderHome();
 }
 
-async function setArchived(p, archived) {
-  if (archived && p.running) throw new Error("Hay pruebas en marcha: espera a que terminen o detenlas antes de archivar.");
-  await api(`projects/${p.id}/archive`, { archived });
-  if (project && project.id === p.id) { project.archived = archived; render(); }
-  await reloadState();
-  toast(archived ? "Proyecto archivado. Sus datos se conservan." : "Proyecto activo de nuevo");
+// Several projects are changed one by one; the list is right even if one fails.
+async function each(all, archiving, work) {
+  if (archiving && all.some((p) => p.running)) throw new Error("Hay pruebas en marcha: espera a que terminen o detenlas antes.");
+  try { for (const p of all) await work(p); } finally { await reloadState(); }
+}
+
+async function setArchived(all, archived) {
+  await each(all, archived, async (p) => {
+    await api(`projects/${p.id}/archive`, { archived });
+    if (project && project.id === p.id) { project.archived = archived; render(); }
+  });
+  const what = all.length === 1 ? "Proyecto" : `${all.length} proyectos`, end = all.length === 1 ? "" : "s";
+  toast(archived ? `${what} archivado${end}. Sus datos se conservan en «Archivados».` : `${what} activo${end} de nuevo`);
+}
+
+// What is deleted cannot be recovered, so with data inside the name must be typed.
+function confirmDelete(name, all) {
+  if (all.some((p) => p.running)) return toast("Hay pruebas en marcha: espera a que terminen o detenlas antes de eliminar.");
+  if (!leave()) return;
+  const sum = (key) => all.reduce((n, p) => n + p[key], 0), folder = all.length > 1, active = all.filter((p) => !p.archived);
+  const data = sum("tasks") + sum("findings") > 0 || folder;
+  const button = h("button", { class: "danger", disabled: data }, "Eliminar para siempre");
+  const typed = h("input", { autocomplete: "off", spellcheck: "false", oninput: () => { button.disabled = plain(typed.value) !== plain(name); } });
+  openDialog(h("h2", {}, `Eliminar «${name}»`),
+    h("p", {}, `${folder ? `Se borran sus ${all.length} proyectos` : "Se borra el proyecto"} con ${plural(sum("tasks"), "prueba", "pruebas")}, ${plural(sum("findings"), "hallazgo", "hallazgos")}, `,
+      "el alcance, los resultados y los informes guardados. ", h("strong", {}, "No se puede deshacer.")),
+    folder && h("ul", { class: "small muted" }, all.map((p) => h("li", {}, p.name + (p.archived ? " (archivado)" : "")))),
+    h("p", { class: "muted small" }, "Las pruebas de la consola que añadiste a mano no se borran: quedan sin asignar."),
+    h("form", { onsubmit: act(async () => {
+      await each(all, false, async (p) => {
+        await api(`projects/${p.id}/delete`, { confirm: p.id });
+        if (project && project.id === p.id) { project = null; dirty = false; location.hash = ""; }
+      }).finally(closeDialog);
+      toast(folder ? "Carpeta eliminada" : "Proyecto eliminado");
+    }) }, data && field(`Para confirmar, escribe: ${name}`, typed),
+    h("div", { class: "row end" }, h("button", { type: "button", onclick: closeDialog }, "Cancelar"),
+      active.length > 0 && h("button", { type: "button", onclick: act(async () => { await setArchived(active, true); closeDialog(); }) }, icon("archive"), "Mejor archivar"), button)));
+  $("dialog").className = "narrow";
+  if (data) typed.focus();
 }
 
 const guarded = (work) => () => busy(work).catch((error) => toast(error.message));
 const projectMenu = (p) => menu(`Acciones de ${p.name}`, () => [
   ["Pruebas", () => visit(`#/${p.id}/tests`)], ["Resultados", () => visit(`#/${p.id}/results`)],
   ["Informe", () => visit(`#/${p.id}/report`)], ["Datos y alcance", () => visit(`#/${p.id}/setup`)],
-  [p.archived ? "Sacar del archivo" : "Archivar", guarded(() => setArchived(p, !p.archived))]]);
-const clientMenu = (client) => menu(`Acciones de ${client.name}`, () => [
-  ["Nuevo proyecto", () => newProject(client.name)], ["Cambiar nombre del cliente", () => renameClient(client)]]);
+  [p.archived ? "Sacar del archivo" : "Archivar proyecto", guarded(() => setArchived([p], !p.archived))],
+  ["Eliminar proyecto…", () => confirmDelete(p.name, [p]), true]]);
+// A folder may be showing only some of its projects; its actions reach all of them.
+const clientMenu = (client) => menu(`Acciones de ${client.name}`, () => {
+  const all = state.projects.filter((p) => plain(p.client) === client.key), active = all.filter((p) => !p.archived);
+  return [["Nuevo proyecto", () => newProject(client.name)], ["Cambiar nombre del cliente", () => renameClient(client)],
+    active.length ? ["Archivar carpeta", guarded(() => setArchived(active, true))] : ["Sacar carpeta del archivo", guarded(() => setArchived(all, false))],
+    ["Eliminar carpeta…", () => confirmDelete(client.name, all), true]];
+});
 
 function newProject(clientName = "") {
   if (!leave()) return;
@@ -154,9 +193,9 @@ function renderSide() {
 
 function treeLink(p) {
   const scope = scopeState(p.scope), here = project && project.id === p.id;
-  return link(`#/${p.id}/${here ? tab : "tests"}`, { "aria-current": here ? "page" : null, "data-key": "tree-" + p.id, title: `${p.client} · ${p.name}` },
+  return h("div", { class: "tree-row" }, link(`#/${p.id}/${here ? tab : "tests"}`, { "aria-current": here ? "page" : null, "data-key": "tree-" + p.id, title: `${p.client} · ${p.name}` },
     p.running ? spinner(`${p.running} en marcha`) : h("span", { class: "dot " + (p.archived ? "" : scope.level), role: "img", "aria-label": scope.text, title: scope.text }),
-    h("span", { class: "grow clip" }, p.name));
+    h("span", { class: "grow clip" }, p.name)), projectMenu(p));
 }
 
 function renderTree() {
@@ -172,7 +211,7 @@ function renderTree() {
   const folder = (c) => fold((searching ? "find-" : "tree-") + c.key,
     searching || clients.length <= 3 || c.projects.some((p) => p.running || (project && p.id === project.id)),
     [icon("folder"), h("span", { class: "grow clip", title: c.name }, c.name),
-      c.projects.some((p) => p.running) && spinner("Pruebas en marcha"), h("span", { class: "count" }, String(c.projects.length))],
+      c.projects.some((p) => p.running) && spinner("Pruebas en marcha"), h("span", { class: "count" }, String(c.projects.length)), clientMenu(c)],
     c.projects.sort(SORTS.recent[1]).map(treeLink));
   fill($("tree"), clients.map(folder),
     !clients.length && h("p", { class: "muted small pad" }, searching ? "Sin coincidencias." : "Todavía no hay proyectos."),

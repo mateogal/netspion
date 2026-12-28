@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import threading
 import unicodedata
 import uuid
@@ -168,6 +169,28 @@ def set_archived(project_id: str, archived: object) -> dict:
     with _editing(project_id) as data:
         data["archived"] = archived
     return data
+
+
+def delete(project_id: str) -> None:
+    """Delete a project for good: details, scope, findings, tasks and their output.
+
+    Tasks attached from the console are not part of it: they become unassigned.
+    """
+    with _LOCK:
+        if any(record.status == "running" for record in tasks(project_id)):
+            raise ProjectError("Hay pruebas en marcha: espera a que terminen o detenlas antes de eliminar")
+        path = directory(project_id)
+        # Renamed first, so an interruption never leaves half a project in the list.
+        doomed = contained_path(path.with_name(f".deleted-{project_id}-{uuid.uuid4().hex[:6]}"), rt.get_results_root())
+        try:
+            path.rename(doomed)
+        except OSError:
+            raise ProjectError("No se eliminó nada: otro programa está usando los archivos del proyecto") from None
+        try:
+            rt.forget_project(project_id)
+            shutil.rmtree(doomed)
+        except (OSError, RuntimeError):
+            raise ProjectError(f"El proyecto ya no aparece en el panel, pero quedaron archivos sin borrar. Bórralos a mano: {doomed}") from None
 
 
 # ── Scope ────────────────────────────────────────────────────────────────────

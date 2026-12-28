@@ -298,6 +298,15 @@ def _create(body: dict) -> dict:
     return {"id": projects.create(body.get("name"), body.get("client"))["id"]}
 
 
+def _delete(queue: LaunchQueue, project_id: str, body: dict) -> dict:
+    if body.get("confirm") != project_id:
+        raise ApiError(400, "Falta confirmar qué proyecto se elimina")
+    if queue.view(project_id)["waiting"]:
+        raise ApiError(409, "Hay pruebas en espera: cancélalas antes de eliminar")
+    projects.delete(project_id)
+    return {}
+
+
 _TASK_POSTS = {"run": _run, "stop": _stop, "plan": _plan}
 _PROJECT_POSTS = {
     "details": lambda pid, body: projects.update_details(pid, body),
@@ -413,6 +422,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, client_report.build(project_id).encode("utf-8"), "text/html", headers)
             if method == "POST" and item is None and operation in _TASK_POSTS:
                 return self._json(_TASK_POSTS[operation](project_id, body))
+            if method == "POST" and item is None and operation == "delete":
+                return self._json(_delete(self.server.queue, project_id, body))
             if method == "POST" and item is None and operation in ("queue", "queue-clear"):
                 if operation == "queue":
                     _enqueue(self.server.queue, project_id, body)

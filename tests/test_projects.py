@@ -93,6 +93,40 @@ class ProjectTests(ProjectCase):
         with self.assertRaises(projects.ProjectError):
             projects.set_evidence(other, [{"task_id": mine}])
 
+    def test_deleting_removes_only_that_project_and_its_tasks(self):
+        self.scope()
+        own, loose = self.launch("print('client data')"), self.launch("print('console')", project=False)
+        projects.attach(self.id, [loose])
+        other = projects.create("Otro", "Beta")["id"]
+        output = Path(projects.find_task(self.id, own).stdout_path)
+        self.assertTrue(output.is_file())
+        projects.delete(self.id)
+        self.assertEqual([p["id"] for p in projects.list_projects()], [other])
+        self.assertEqual([p.name for p in (self.root / "projects").iterdir()], [other])
+        self.assertFalse(output.exists())
+        self.assertEqual([r.task_id for r in rt.list_processes()], [loose])
+        self.assertEqual([r.task_id for r in projects.unassigned()], [loose])
+        self.assertFalse((rt.PROCESS_DIR / f"{own}.json").exists())
+        for identifier in (self.id, "../" + other, "", None):
+            with self.subTest(identifier=identifier), self.assertRaises(projects.ProjectError):
+                projects.delete(identifier)
+
+    def test_a_project_with_running_tasks_or_files_in_use_is_not_deleted(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            record = rt.runBackground([sys.executable, "-c", "import time; time.sleep(30)"],
+                                      projects.results_directory(self.id, "t"), context=projects.context(self.id))
+            with self.assertRaisesRegex(projects.ProjectError, "en marcha"):
+                projects.delete(self.id)
+            with self.assertRaises(RuntimeError):
+                rt.forget_project(self.id)
+            rt.endProcess(record.task_id)
+        with patch.object(Path, "rename", side_effect=PermissionError), self.assertRaisesRegex(projects.ProjectError, "No se eliminó nada"):
+            projects.delete(self.id)
+        self.assertEqual(len(projects.tasks(self.id)), 1)
+        with patch.object(projects.shutil, "rmtree", side_effect=PermissionError), self.assertRaisesRegex(projects.ProjectError, "a mano"):
+            projects.delete(self.id)
+        self.assertEqual(projects.list_projects(), [])
+
     def test_nmap_progress_is_reported_while_running_and_left_out_of_the_output(self):
         task = self.launch("print('PORT STATE\\nStats: 0:00:02 elapsed; 0 hosts completed (1 up)\\n"
                            "SYN Stealth Scan Timing: About 12.07% done; ETC: 15:17\\n80/tcp open')")

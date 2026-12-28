@@ -132,6 +132,19 @@ class DashboardTests(_cases.ProjectCase):
         self.assertFalse(projects.load(self.id)["archived"])
         self.assertEqual(len(projects.load(self.id)["findings"]), 2)
 
+    def test_deleting_needs_confirmation_and_an_empty_queue(self):
+        path = f"/api/projects/{self.id}/delete"
+        for body in ({}, {"confirm": True}, {"confirm": "other"}):
+            with self.subTest(body=body):
+                self.assertEqual(self.request("POST", path, body)[0], 400)
+        self.assertEqual(self.request("POST", path, {"confirm": self.id}, headers={"Cookie": None})[0], 401)
+        with patch.object(self.web.queue, "view", return_value={"waiting": ["Nmap"]}):
+            self.assertEqual(self.request("POST", path, {"confirm": self.id})[0], 409)
+        self.assertEqual(len(projects.list_projects()), 1)
+        self.assertEqual(self.request("POST", path, {"confirm": self.id}), (200, {}))
+        self.assertEqual(self.request("GET", "/api/state")[1]["projects"], [])
+        self.assertEqual(self.request("GET", f"/api/projects/{self.id}")[0], 400)
+
     def test_tasks_show_their_phase_title_and_progress(self):
         self.scope()
         code = "import time; print('Connect Scan Timing: About 41.50% done; ETC', flush=True); time.sleep(60)"

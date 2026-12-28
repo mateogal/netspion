@@ -44,7 +44,15 @@ Algunas pruebas de Nmap (SYN, UDP, sistema operativo) necesitan privilegios.
 - La página principal filtra por estado (en marcha, alcance por revisar, archivados),
   ordena y busca. **Búsqueda rápida** (Ctrl+K) llega a cualquier proyecto y, dentro de
   uno, a sus herramientas, resultados y hallazgos.
-- **Archivar** saca un proyecto de la lista. No borra nada y se puede deshacer.
+- **Archivar** saca un proyecto o una carpeta entera de la lista. No borra nada y se puede
+  deshacer desde «Archivados».
+- **Eliminar** borra para siempre el proyecto o la carpeta: datos, alcance, hallazgos,
+  resultados e informes guardados. Si hay datos, pide escribir el nombre. No se puede con
+  pruebas en marcha o en espera.
+
+Ambas acciones están en el menú «⋮» de cada proyecto y carpeta, en la barra lateral y en la
+página principal; las de un proyecto, también al final de «Datos y alcance».
+
 - **Resultados** agrupa las ejecuciones por fase, herramienta o día.
 
 ### Avance de las pruebas
@@ -148,6 +156,11 @@ línea: revisa el documento antes de entregarlo.
 
 Para archivar un cliente, guarda esa carpeta junto con los `processes/*.json` de
 sus tareas. Las tareas importadas conservan sus logs en la ubicación original.
+
+Eliminar un proyecto borra esa carpeta y los registros de sus tareas. Las importadas desde
+la consola quedan sin asignar. El borrado es normal, no un borrado seguro del disco, y no
+alcanza a lo que algunas herramientas guardan por su cuenta, como la base de datos de Amass,
+ni a los informes que hayas descargado.
 
 ## Seguridad
 

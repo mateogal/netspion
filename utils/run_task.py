@@ -678,6 +678,20 @@ def list_processes() -> list[ProcessRecord]:
     return sorted(records, key=lambda record: record.started_at, reverse=True)
 
 
+def forget_project(project: str) -> int:
+    """Delete the records of a project's finished tasks, never those of a running one."""
+    with _LIFECYCLE_LOCK:
+        records = [record for record in list_processes() if record.project == project]
+        if any(record.status == "running" for record in records):
+            raise RuntimeError("the project has running tasks")
+        for record in records:
+            path = contained_path(_metadata_path(record), get_results_root())
+            path.unlink(missing_ok=True)
+            PROCS.pop(record.task_id, None)
+            _FINISHED.pop(path, None)
+        return len(records)
+
+
 def showRunningProcs() -> None:
     records = list_processes()
     if not records:
