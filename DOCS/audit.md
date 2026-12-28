@@ -67,8 +67,10 @@ python -m compileall -q main.py utils ActiveDirectory Evasion Exploitation Infor
 - El alcance se aplica en runtime desde el 2026-12-24 (utils/scope.py). Un test recorre
   los comandos de los adaptadores con objetivos dentro y fuera de alcance. Sus límites
   están en security.md.
-- crowbar recibe "IP/puerto" en -s y lo interpreta como rango CIDR. El alcance lo
-  bloquea; falta corregir el adaptador.
+- Corregido el 2026-12-28: crowbar recibía "IP/puerto" en -s y lo leía como un rango CIDR,
+  que el alcance bloqueaba. Ahora recibe una sola IP como "IP/32" y el puerto en -p. El
+  ataque por clave SSH usa su nombre correcto, sshkey. Comprobado contra el código de
+  crowbar, no contra un servicio real.
 
 ## Herramienta de auditoría externa
 

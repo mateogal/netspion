@@ -88,6 +88,41 @@ class ShellTests(unittest.TestCase):
             runner.assert_not_called()
         self.assertEqual(shell.perror.call_count, 2)
 
+    def test_crowbar_targets_one_host_and_the_port_goes_apart(self):
+        shell = self.construct("Passwords.password_crack", "PasswordCrackingShell")
+        shell.run, shell.perror = Mock(), Mock()
+        shell.target, shell.user, shell.wordlist = "192.0.2.1", "user", "words.txt"
+        for command, port, expected in ((shell.do_crowbar_rdp, "22", "3389"), (shell.do_crowbar_rdp, "3390", "3390"),
+                                        (shell.do_crowbar_ssh, "22", "22"), (shell.do_crowbar_ssh, "2222", "2222")):
+            with self.subTest(command=command.__name__, port=port), patch("builtins.input", return_value="id_key"):
+                shell.port = port
+                command("")
+                argv = shell.run.call_args.args[0]
+                self.assertEqual(argv[argv.index("-s") + 1], "192.0.2.1/32")
+                self.assertEqual(argv[argv.index("-p") + 1], expected)
+                self.assertEqual(argv[2], "rdp" if "rdp" in command.__name__ else "sshkey")
+        shell.run.reset_mock()
+        for target, port in (("192.0.2.0/24", "22"), ("192.0.2.1-192.0.2.9", "22"), ("lab.htb", "22"), ("192.0.2.1", "0")):
+            shell.target, shell.port = target, port
+            shell.do_crowbar_rdp("")
+        shell.run.assert_not_called()
+        self.assertEqual(shell.perror.call_count, 4)
+
+    def test_hashcat_uses_the_rules_that_exist(self):
+        module = importlib.import_module("Passwords.password_crack")
+        shell = self.construct("Passwords.password_crack", "PasswordCrackingShell")
+        shell.run, shell.perror = Mock(), Mock()
+        shell.hash_file, shell.wordlist = "hashes.txt", "words.txt"
+        new, old = self.root / "best66.rule", self.root / "best64.rule"
+        with patch.object(module, "BEST_RULES", (str(new), str(old))):
+            shell.do_hashcat_rules("")
+            shell.run.assert_not_called()
+            self.assertIn("not found", shell.perror.call_args.args[0])
+            for path in (old, new):
+                path.touch()
+                shell.do_hashcat_rules("")
+                self.assertEqual(shell.run.call_args.args[0][-2:], ["-r", str(path)])
+
 
 if __name__ == "__main__":
     unittest.main()

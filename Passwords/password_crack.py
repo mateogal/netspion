@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import platform
+from pathlib import Path
 
 import cmd2
 from cmd2 import with_default_category
@@ -13,9 +15,11 @@ import utils.run_task as rt
 import utils.string_format as sf
 from utils.base_shell import BaseShell
 from utils.check_var import check_vars
-from utils.validation import safe_filename
+from utils.validation import safe_filename, valid_port
 
 PLATFORM_SYSTEM = platform.system()
+# Hashcat 7 renamed best64.rule to best66.rule.
+BEST_RULES = ("/usr/share/hashcat/rules/best66.rule", "/usr/share/hashcat/rules/best64.rule")
 
 
 @with_default_category("Main commands")
@@ -61,10 +65,14 @@ class PasswordCrackingShell(BaseShell):
     def do_hashcat_rules(self, arg):
         "Hashcat wordlist + rules"
         if check_vars([{"name": "hash_file", "value": self.hash_file}, {"name": "wordlist", "value": self.wordlist}]):
+            rules = next((path for path in BEST_RULES if Path(path).is_file()), None)
+            if rules is None:
+                self.perror(f"Hashcat rules not found: {' or '.join(BEST_RULES)}. Install hashcat with: bash install.sh")
+                return
             cmd = ["hashcat"]
             if self.encode != "*":
                 cmd.extend(["-m", self.encode])
-            cmd.extend(["-a", "0", self.hash_file, self.wordlist, "-r", "/usr/share/hashcat/rules/best64.rule"])
+            cmd.extend(["-a", "0", self.hash_file, self.wordlist, "-r", rules])
             self.run(cmd)
 
     def do_hashcat_show(self, arg):
@@ -124,22 +132,25 @@ class PasswordCrackingShell(BaseShell):
 
     # ── Crowbar ───────────────────────────────────────────────────────
 
+    def _crowbar(self, service, port, *credentials):
+        """One host only: crowbar reads "address/number" as a whole network."""
+        try:
+            address, port = ipaddress.IPv4Address(str(self.target).strip()), valid_port(port)
+        except ValueError:
+            self.perror("Crowbar needs one IPv4 address in 'target' and a 'port' between 1 and 65535.")
+            return
+        self.run(["crowbar", "-b", service, "-s", f"{address}/32", "-p", str(port), "-u", self.user, *credentials])
+
     def do_crowbar_rdp(self, arg):
-        "Crowbar RDP brute-force"
+        "Crowbar RDP brute-force (port 3389 while 'port' keeps its default, 22)"
         if check_vars([{"name": "target", "value": self.target}, {"name": "user", "value": self.user}, {"name": "wordlist", "value": self.wordlist}]):
-            self.run([
-                "crowbar", "-b", "rdp", "-s", f"{self.target}/{self.port}",
-                "-u", self.user, "-C", self.wordlist,
-            ])
+            self._crowbar("rdp", "3389" if str(self.port) == "22" else self.port, "-C", self.wordlist)
 
     def do_crowbar_ssh(self, arg):
         "Crowbar SSH brute-force (key-based)"
         if check_vars([{"name": "target", "value": self.target}, {"name": "user", "value": self.user}]):
             key_file = input("Private key file path: ").strip()
-            self.run([
-                "crowbar", "-b", "ssh", "-s", f"{self.target}/{self.port}",
-                "-u", self.user, "-k", key_file,
-            ])
+            self._crowbar("sshkey", self.port, "-k", key_file)
 
     # ── Hash identification ───────────────────────────────────────────
 

@@ -280,9 +280,8 @@ class AdapterCoverageTests(ScopeCase):
         inside = self.collect(host="lab.htb", address="192.0.2.1", bssid="02:00:00:00:00:01", interface="tun0")
         self.assertGreater(len(inside), 90)
         refused = {name: why for name, _, why in self.verdicts(inside) if why}
-        # crowbar gets "address/port", which it reads as a CIDR range. Refusing
-        # is right; the adapter has to be fixed.
-        self.assertEqual({name for name in refused if "crowbar" not in name}, set(), refused)
+        self.assertEqual(refused, {})
+        self.assertEqual(sum("crowbar" in name for name, _ in inside), 2)
 
         outside = self.collect(host="example.com", address="198.51.100.7", bssid="02:00:00:00:00:02", interface="eth0")
         leaked = {name for name, argv, why in self.verdicts(outside)
