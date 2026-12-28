@@ -9,6 +9,9 @@
 --mono:ui-monospace,Consolas,"DejaVu Sans Mono",monospace}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+/* On their own layer, letters are smoothed in greys: Windows otherwise paints brown and blue
+   edges on them, very visible on a dark background. */
+#side,main,dialog,.menu,#toast,#offline{will-change:transform}
 body{margin:0;display:grid;grid-template-columns:272px minmax(0,1fr);min-height:100vh;background:var(--bg);color:var(--ink);
 font:14.5px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 h1{font-size:22px;line-height:1.25;margin:0;overflow-wrap:anywhere}h2{font-size:16px;margin:0 0 10px}h3{font-size:14.5px;font-weight:600;margin:0}
