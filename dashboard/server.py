@@ -14,6 +14,7 @@ validation, project scope, redaction and process supervision are the same.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hmac
 import json
 import os
@@ -31,13 +32,14 @@ from dataclasses import replace
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import parse_qs, urlsplit
 
 from Reporting import client_report
 from dashboard.launch_queue import LaunchQueue
 from services import REGISTRY, ToolInputError
 from services.phases import PHASES, PROFILES
-from utils import cves, evidence, projects, run_task as rt
+from utils import backup, cves, evidence, projects, run_task as rt
 from utils.scope import enforce
 from utils.storage import atomic_write, private_directory
 
@@ -45,6 +47,7 @@ STATIC = Path(__file__).with_name("static")
 _FILES = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
           **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in ("ui", "browse", "cves", "app")}}
 _MAX_BODY = 2 * 1024 * 1024
+_BLOCK = 1024 * 1024
 _MAX_OUTPUT_LINES = 2000
 _APP_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -62,7 +65,7 @@ class ApiError(Exception):
 
 def _step_of(record: rt.ProcessRecord) -> tuple[str, str]:
     """Phase and title of a task; tasks from the CLI are matched by program."""
-    tool = Path(record.command[0]).name
+    tool = rt.program_name(record.command)
     steps = [(phase, step) for phase in PHASES for step in phase.steps]
     found = [(p, s) for p, s in steps if f"{s.module}.{s.action}" == record.action]
     if found:
@@ -75,7 +78,7 @@ def _task_view(record: rt.ProcessRecord) -> dict:
     phase, title = _step_of(record)
     return {"action": record.action, "phase": phase, "title": title,
             "progress": evidence.progress(record.public_dict(), rt.get_results_root()) if record.status == "running" else None,
-            "id": record.task_id, "tool": Path(record.command[0]).name, "command": client_report.command_line(record),
+            "id": record.task_id, "tool": rt.program_name(record.command), "command": client_report.command_line(record),
             "status": record.status, "returncode": record.returncode, "started_at": record.started_at,
             "ended_at": record.ended_at, "attached": record.project is None}
 
@@ -307,6 +310,37 @@ def _delete(queue: LaunchQueue, project_id: str, body: dict) -> dict:
     return {}
 
 
+def _temporary() -> BinaryIO:
+    """A file without a name: it disappears when closed, even if the panel is killed."""
+    return tempfile.TemporaryFile(dir=private_directory(rt.get_results_root()))
+
+
+def _save_copy(copies: dict, body: dict) -> dict:
+    """Prepare a copy of the projects, to be downloaded once."""
+    project_ids = body.get("projects")
+    if not isinstance(project_ids, list) or not project_ids or any(not isinstance(i, str) for i in project_ids):
+        raise ApiError(400, "Elige qué proyectos guardar")
+    project_ids = list(dict.fromkeys(project_ids))
+    file = _temporary()
+    try:
+        backup.save(project_ids, file)
+        name, size = backup.file_name(project_ids), file.seek(0, os.SEEK_END)
+    except BaseException:
+        file.close()
+        raise
+    key = secrets.token_urlsafe(16)
+    copies[key] = (name, file)
+
+    def forget() -> None:
+        if waiting := copies.pop(key, None):
+            waiting[1].close()
+
+    late = threading.Timer(60, forget)  # the page asks for it at once, unless its window was closed
+    late.daemon = True
+    late.start()
+    return {"key": key, "name": name, "size": size}
+
+
 _TASK_POSTS = {"run": _run, "stop": _stop, "plan": _plan}
 _PROJECT_POSTS = {
     "details": lambda pid, body: projects.update_details(pid, body),
@@ -329,16 +363,19 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args) -> None:
         """Requests are not logged: they would only add noise to the console."""
 
-    def _send(self, status: int, content: bytes, kind: str, headers: dict | None = None) -> None:
+    def _start(self, status: int, kind: str, size: int, headers: dict | None = None) -> None:
         self.send_response(status)
         for name, value in {
-            "Content-Type": f"{kind}; charset=utf-8", "Content-Length": str(len(content)), "Cache-Control": "no-store",
+            "Content-Type": kind, "Content-Length": str(size), "Cache-Control": "no-store",
             "Content-Security-Policy": _APP_CSP, "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin",
             "Cross-Origin-Opener-Policy": "same-origin", **(headers or {}),
         }.items():
             self.send_header(name, value)
         self.end_headers()
+
+    def _send(self, status: int, content: bytes, kind: str, headers: dict | None = None) -> None:
+        self._start(status, f"{kind}; charset=utf-8", len(content), headers)
         self.wfile.write(content)
 
     def _json(self, value: object, status: int = 200, headers: dict | None = None) -> None:
@@ -349,17 +386,59 @@ class Handler(BaseHTTPRequestHandler):
         return any(name == self.server.cookie and hmac.compare_digest(value.encode(), self.server.session.encode())
                    for name, _, value in cookies)
 
-    def _body(self) -> dict:
+    def _require_session(self) -> None:
+        if not self._authenticated():
+            raise ApiError(401, "Sesión no iniciada: abre la dirección que muestra la terminal del panel")
+
+    def _incoming(self, kind: str) -> int:
+        """Size of the body, once sure that no other site can have sent it."""
         if (self.headers.get("X-Netspion") != "1"
-                or self.headers.get_content_type() != "application/json"
+                or self.headers.get_content_type() != kind
                 or self.headers.get("Origin", self.server.origin(self.headers["Host"]))
                 != self.server.origin(self.headers["Host"])):
             raise ApiError(403, "Petición rechazada")
         try:
             size = int(self.headers.get("Content-Length", ""))
         except ValueError:
-            raise ApiError(411, "Falta el tamaño de la petición") from None
-        if not 0 <= size <= _MAX_BODY:
+            size = -1
+        if size < 0:
+            raise ApiError(411, "Falta el tamaño de la petición")
+        return size
+
+    def _restore_copy(self) -> dict:
+        size = self._incoming("application/zip")
+        self._require_session()
+        with _temporary() as file:
+            full = size > shutil.disk_usage(rt.get_results_root()).free * 0.9
+            while size > 0:
+                block = self.rfile.read(min(size, _BLOCK))
+                if not block:
+                    raise ApiError(400, "La copia llegó incompleta. No se recuperó nada")
+                size -= len(block)
+                if not full:  # otherwise read it anyway: hanging up now would hide the reason from the page
+                    try:
+                        file.write(block)
+                    except OSError:
+                        full = True
+            if full:
+                raise ApiError(507, "No queda espacio en el disco para la copia. No se recuperó nada")
+            return {"projects": backup.restore(file)}
+
+    def _send_copy(self, key: str) -> None:
+        name, file = self.server.copies.pop(key, ("", None))
+        if file is None:
+            raise ApiError(404, "Esta copia ya no está disponible: vuelve a guardarla")
+        with file:
+            size = file.seek(0, os.SEEK_END)
+            file.seek(0)
+            self.connection.settimeout(600)  # the browser may be asking where to save it
+            self._start(200, "application/zip", size, {"Content-Disposition": f'attachment; filename="{name}"'})
+            with contextlib.suppress(OSError):  # cancelled: the size tells the browser that it is incomplete
+                shutil.copyfileobj(file, self.wfile, _BLOCK)
+
+    def _body(self) -> dict:
+        size = self._incoming("application/json")
+        if size > _MAX_BODY:
             raise ApiError(413, "La petición es demasiado grande")
         try:
             body = json.loads(self.rfile.read(size))
@@ -379,14 +458,15 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and url.path in _FILES:
                 name, kind = _FILES[url.path]
                 return self._send(200, (STATIC / name).read_bytes(), kind)
+            if method == "POST" and url.path == "/api/restore":
+                return self._json(self._restore_copy())
             body = self._body() if method == "POST" else {}
             if method == "POST" and url.path == "/api/login":
                 if not hmac.compare_digest(str(body.get("token", "")).encode(), self.server.token.encode()):
                     raise ApiError(401, "Token incorrecto")
                 return self._json({}, headers={"Set-Cookie": f"{self.server.cookie}={self.server.session}; "
                                                              "HttpOnly; SameSite=Strict; Path=/"})
-            if not self._authenticated():
-                raise ApiError(401, "Sesión no iniciada: abre la dirección que muestra la terminal del panel")
+            self._require_session()
             self._route(method, url.path, {k: v[-1] for k, v in parse_qs(url.query).items()}, body)
         except ApiError as exc:
             self._json({"error": str(exc)}, exc.status)
@@ -407,6 +487,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(_cves(query))
         if path == "/api/projects" and method == "POST":
             return self._json(_create(body))
+        if path == "/api/copies" and method == "POST":
+            return self._json(_save_copy(self.server.copies, body))
+        if path.startswith("/api/copies/") and method == "GET":
+            return self._send_copy(path.removeprefix("/api/copies/"))
         match = re.fullmatch(r"/api/projects/([a-z0-9-]+)(?:/([a-z-]+)(?:/([A-Za-z0-9_.-]+))?)?", path)
         if match:
             project_id, operation, item = match.groups()
@@ -451,6 +535,7 @@ class Dashboard(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.port = self.server_address[1]
         self.queue = LaunchQueue()
+        self.copies: dict[str, tuple[str, BinaryIO]] = {}  # prepared, waiting to be downloaded
         self.token, self.session = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         self.cookie = f"netspion_{self.port}"  # cookies are shared between ports
         self.hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
@@ -458,6 +543,8 @@ class Dashboard(ThreadingHTTPServer):
     def server_close(self) -> None:
         super().server_close()
         self.queue.close()
+        for _, file in list(self.copies.values()):
+            file.close()
 
     @staticmethod
     def origin(host: str) -> str:

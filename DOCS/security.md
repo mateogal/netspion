@@ -37,6 +37,13 @@ Se rechazan rutas fuera de raíz y symlinks/junctions en las fronteras de almace
 se comprueba propietario antes de usar un directorio o archivo de escritura.
 Las escrituras atómicas emplean temporales únicos, privados y fsync.
 
+Las copias de proyectos son ZIP sin cifrar. La consola las crea 0600; las del panel quedan
+en las descargas del navegador, con los permisos que este ponga. Una copia puede venir de
+otra persona, así que al recuperarla no se confía en ella: los datos pasan las mismas
+comprobaciones que lo escrito en el panel, los archivos solo pueden quedar en la carpeta del
+proyecto nuevo, sus tareas no tienen PID al que enviar señales y, ante cualquier error, no
+queda nada. El alcance también viene de la copia: revísalo antes de lanzar pruebas.
+
 En Windows los bits POSIX no representan ACL completas: el control efectivo
 depende del usuario y de las ACL del directorio. Windows es plataforma de
 desarrollo; las comprobaciones de permisos operativos se validan en Linux.

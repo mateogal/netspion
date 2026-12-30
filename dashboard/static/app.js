@@ -647,6 +647,9 @@ function renderSetup() {
       await saveDetails(parts);
       await reloadState();
     }, h("div", { class: "grid" }, Object.entries(parts).map(([k, v]) => field(labels[k], v))), h("button", { class: "primary" }, "Guardar datos"))),
+    h("section", { class: "panel row" }, h("div", { class: "grow" }, h("h2", {}, "Copia de seguridad"),
+      h("p", { class: "muted" }, "Guarda el proyecto completo en un archivo, para recuperarlo aquí o en otro equipo.")),
+    h("button", { type: "button", onclick: () => saveCopy([ownSummary()], `«${project.details.name}»`) }, "Guardar copia…")),
     h("section", { class: "panel row" }, h("div", { class: "grow" }, h("h2", {}, project.archived ? "Proyecto archivado" : "Archivar proyecto"),
       h("p", { class: "muted" }, "Un proyecto archivado sale de la lista principal. No se borra nada y puedes recuperarlo cuando quieras.")),
     h("button", { type: "button", onclick: act(() => setArchived([ownSummary()], !project.archived)) }, project.archived ? "Sacar del archivo" : "Archivar")),

@@ -5,8 +5,9 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
+from pathlib import Path
 
-from utils import projects
+from utils import backup, projects
 from utils import run_task as rt
 from utils import scope
 from cmd2 import CommandSet, with_default_category
@@ -24,10 +25,30 @@ class UtilsCommandSet(CommandSet):
         for line in scope.describe(context.scope_file if context else None):
             self._cmd.poutput(line)
 
+    @staticmethod
+    def _results_file(name: str) -> Path:
+        """Without a full path, in the results: the installed console runs in the folder of the program."""
+        return rt.get_results_root().absolute() / Path(name).expanduser()
+
     def do_project(self, arg):
-        "Client project for later launches: project [use ID | new CLIENT NAME | none]"
+        "Client project for later launches: project [use ID | new CLIENT NAME | none | export ID|all [FILE] | import FILE]"
         try:
-            words = shlex.split(str(arg))
+            # In a Windows path the backslash separates folders, it does not escape the next letter.
+            words = shlex.split(str(arg).replace("\\", "\\\\") if os.name == "nt" else str(arg))
+            if words[:1] == ["export"] and len(words) in (2, 3):
+                chosen = [p["id"] for p in projects.list_projects()] if words[1] == "all" else [words[1]]
+                if not chosen:
+                    raise ValueError("There are no projects")
+                path = self._results_file(words[2] if len(words) == 3 else backup.file_name(chosen))
+                backup.save_file(chosen, path)
+                self._cmd.poutput(f"Saved in {path} ({path.stat().st_size / 1e6:.2f} MB). It is not encrypted: keep it in a safe place")
+                return
+            if words[:1] == ["import"] and len(words) == 2:
+                with open(self._results_file(words[1]), "rb") as file:
+                    for project in backup.restore(file):
+                        self._cmd.poutput(rt.terminal_text(f"Recovered {project['id']}  {project['client']} - {project['name']}"))
+                self._cmd.poutput("The scope comes from the copy: check it before launching anything")
+                return
             if words[:1] == ["use"] and len(words) == 2:
                 rt.set_launch_context(projects.context(words[1]))
             elif words[:1] == ["new"] and len(words) == 3:
@@ -37,9 +58,9 @@ class UtilsCommandSet(CommandSet):
             elif words == ["none"]:
                 rt.set_launch_context(None)
             elif words:
-                raise ValueError('Usage: project [use ID | new "CLIENT" "NAME" | none]')
+                raise ValueError('Usage: project [use ID | new "CLIENT" "NAME" | none | export ID|all [FILE] | import FILE]')
         except (OSError, ValueError) as exc:
-            self._cmd.perror(str(exc))
+            self._cmd.perror(rt.terminal_text(str(exc)))
             return
         context = rt.get_launch_context()
         active = context.project if context else None
@@ -47,7 +68,7 @@ class UtilsCommandSet(CommandSet):
             for project in projects.list_projects():
                 details = project["details"]
                 mark = "*" if project["id"] == active else " "
-                self._cmd.poutput(f"{mark} {project['id']}  {details['client']} - {details['name']}")
+                self._cmd.poutput(rt.terminal_text(f"{mark} {project['id']}  {details['client']} - {details['name']}"))
         self._cmd.poutput(f"Active project: {active or 'none'}")
 
     def do_check_processes(self, arg):

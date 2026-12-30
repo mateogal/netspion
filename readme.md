@@ -93,6 +93,10 @@ solo responde en tu propio equipo.
 
 Con **Ctrl+K** buscas cualquier proyecto, herramienta, resultado o hallazgo.
 
+Para conservar un proyecto o seguir en otro equipo, su menú «⋮» tiene *Guardar copia…*: lo
+guarda completo en un archivo. *Recuperar una copia…*, en el menú «⋮» de la página principal,
+lo devuelve ([detalles](DOCS/dashboard.md#copias-de-seguridad)).
+
 ### Comandos
 
 | Comando | Qué hace |
@@ -110,11 +114,13 @@ Para trabajar desde la consola en un proyecto del panel:
 netspion cli
 project                 lista los proyectos
 project use <ID>        aplica su alcance y guarda ahí los resultados
+project export <ID>     guarda una copia completa en un archivo
+project import <FILE>   recupera los proyectos de una copia
 help                    muestra los menús y comandos
 ```
 
-Los resultados quedan en `~/netspion` (en Windows, dentro de Kali). Contienen datos de tus clientes:
-guárdalos cifrados y no los subas a ningún repositorio.
+Los resultados quedan en `~/netspion` (en Windows, dentro de Kali). Tanto ellos como las copias
+contienen datos de tus clientes sin cifrar: guárdalos cifrados y no los subas a ningún repositorio.
 
 ## Documentación
 

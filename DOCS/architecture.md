@@ -20,6 +20,7 @@ reimplementan escáneres ni se ejecutan herramientas ofensivas durante los tests
 | utils/utils_shell.py | Comandos comunes de tareas y modo |
 | utils/init.py | Diagnóstico no destructivo, sin instalaciones al importar |
 | utils/projects.py | Proyectos de cliente: alcance, tareas, evidencias y hallazgos |
+| utils/backup.py | Copias de proyectos en un archivo: guardarlas y recuperarlas sin confiar en su contenido |
 | utils/cves.py | Vulnerabilidades publicadas (NVD, CISA, EPSS), caché y pruebas disponibles |
 | utils/evidence.py | Lectura acotada y segura de logs para informes y panel |
 | install.sh, install.ps1 | Instalación explícita del operador; el código Python nunca instala nada |
@@ -114,6 +115,8 @@ Estados: running, completed, failed, terminated y unknown. unknown no implica
 el código final independientemente de la CLI, también en background. Si el worker
 muere antes de publicarlo, no se inventa una salida exitosa. Sin identidad verificable
 no se permite detener un PID restaurado; esto es especialmente relevante en Windows.
+PID 0 es una tarea que terminó en otro equipo y llegó en una copia (`run_task.adopt`): no
+tiene proceso aquí, nunca puede estar running y ninguna orden la busca por ese número.
 
 results_dir es Path. resultsPath conserva un separador final por compatibilidad
 con adaptadores antiguos; el código nuevo debe usar results_dir / nombre.

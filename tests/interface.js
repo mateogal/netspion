@@ -100,6 +100,35 @@
     await until("salir descartando", () => tab === "findings" && !unsaved());
     await open("report");
     equal("texto descartado", [asked.length, summary().value], [6, ""]);
+
+    // A copy leaves through the browser and comes back as another project.
+    const files = [], dialog = $("dialog"), menuOf = (label) => document.querySelector(`#main [aria-label="${label}"]`).click();
+    HTMLAnchorElement.prototype.click = function () { files.push({ url: this.href, name: this.download }); };
+    const choose = (content, name) => { const data = new DataTransfer(); data.items.add(new File([content], name)); dialog.querySelector("input[type=file]").files = data.files; };
+    type(summary(), "Texto a medias");
+    saveCopy([ownSummary()], "este proyecto");
+    equal("copia con texto a medias", [dialog.open, files.length], [false, 0]);
+    go("setup");
+    await until("ir a los datos", () => tab === "setup");
+    click("Guardar copia…");
+    click("Guardar copia");
+    await until("guardar la copia", () => files.length && !dialog.open);
+    const copied = await (await fetch(files[0].url)).blob(), name = project.details.name;
+    equal("descarga", [files.length, files[0].name.startsWith("copia-" + id), $("toast").textContent.includes(files[0].name), copied.size > 1000], [1, true, true, true]);
+    location.hash = "";
+    await until("volver al inicio", () => $("home-list"));
+    menuOf("Copias de seguridad");
+    click("Recuperar una copia…");
+    choose("esto no es una copia", "otra.zip");
+    click("Recuperar");
+    await until("rechazar otro archivo", () => dialog.querySelector("[role=alert]").textContent.includes("no es una copia"));
+    equal("tras rechazarlo", [dialog.open, dialog.querySelector("[role=status]").hidden, state.projects.length], [true, true, 1]);
+    choose(copied, files[0].name);
+    click("Recuperar");
+    await until("recuperar la copia", () => dialog.textContent.includes("Proyecto recuperado"));
+    const back = state.projects.find((p) => p.id !== id);
+    equal("proyecto recuperado", [state.projects.length, back.name.startsWith(name + " (copia del "), back.tasks, dialog.querySelector("a").hash],
+      [2, true, 3, `#/${back.id}/tests`]);
   } catch (error) { problems.push(`Al ${step}: ${error.message}`); }
   document.body.replaceChildren(h("pre", { id: "problems" }, JSON.stringify(problems)));
 })();

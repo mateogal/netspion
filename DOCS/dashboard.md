@@ -68,6 +68,33 @@ página principal; las de un proyecto, también al final de «Datos y alcance».
 
 - **Resultados** agrupa las ejecuciones por fase, herramienta o día.
 
+### Copias de seguridad
+
+Una copia es un archivo `.zip` con uno o varios proyectos completos: datos, alcance, pruebas
+con su salida, archivos de las herramientas, hallazgos e informes guardados. Sirve para
+conservarlos y para seguir en otro equipo, aunque uno sea Linux y el otro Windows.
+
+- **Guardar copia…** está en el menú «⋮» de cada proyecto y carpeta, al final de «Datos y
+  alcance» y en la búsqueda rápida. El menú «⋮» de la página principal las guarda todas.
+- **Recuperar una copia…** está en ese mismo menú y, si aún no hay proyectos, a la vista. No
+  sobrescribe nada: un proyecto que ya tienes se recupera aparte, con la fecha de la copia en
+  el nombre. Si el archivo está dañado o no cabe en el disco, no se recupera nada.
+
+**El archivo no está cifrado** y contiene datos del cliente. Antes de moverlo cífralo, por
+ejemplo con `gpg -c copia.zip` o con 7-Zip; para recuperarlo hay que descifrarlo.
+
+De una prueba en marcha se guarda la salida que lleve, y al recuperarla aparece como «Sin
+datos». Las que lanzaste desde la consola sin proyecto no van en ninguna copia: añádelas
+antes al suyo. Si un sistema no admite el nombre de un archivo del otro, se guarda con uno
+parecido. En la consola:
+
+```text
+project export <ID> [archivo]   guarda un proyecto, o todos con all en lugar del ID
+project import <archivo>        recupera los proyectos de una copia
+```
+
+Un archivo sin su ruta completa se guarda y se busca en la carpeta de resultados.
+
 ### Avance de las pruebas
 
 **Actividad** muestra lo que está en marcha, lo que espera y lo último que terminó. El
@@ -169,8 +196,9 @@ línea: revisa el documento antes de entregarlo.
 
 `<results_root>/.projects.lock` hace que varios paneles guarden por turnos. Está vacío.
 
-Para archivar un cliente, guarda esa carpeta junto con los `processes/*.json` de
-sus tareas. Las tareas importadas conservan sus logs en la ubicación original.
+Para conservar o mover un proyecto usa una [copia](#copias-de-seguridad): copiar esa carpeta
+a mano deja fuera el registro de sus tareas, que está en `processes/`. Las tareas importadas
+desde la consola conservan sus logs en la ubicación original.
 
 Eliminar un proyecto borra esa carpeta y los registros de sus tareas. Las importadas desde
 la consola quedan sin asignar. El borrado es normal, no un borrado seguro del disco, y no
@@ -182,7 +210,7 @@ ni a los informes que hayas descargado.
 - Escucha solo en 127.0.0.1. No lo publiques con un proxy ni un túnel: quien entra
   puede lanzar herramientas desde tu máquina.
 - El token se cambia por una cookie HttpOnly y SameSite=Strict. Se comprueban Host y
-  Origin, y los cambios exigen JSON y una cabecera propia.
+  Origin, y los cambios exigen JSON (o un ZIP, al recuperar una copia) y una cabecera propia.
 - La interfaz nunca interpreta como HTML la salida de las herramientas, y la CSP
   bloquea scripts externos. El informe no contiene scripts.
 - Lanza mediante `services` y `run_task`: misma validación, alcance y redacción que la CLI.

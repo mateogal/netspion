@@ -109,7 +109,7 @@ def load_scope(path: Path | None = None) -> Scope:
         if path.stat().st_size > _MAX_FILE:
             raise ScopeError("Scope file is too large")
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, ValueError, yaml.YAMLError) as exc:
+    except (OSError, UnicodeError, ValueError, RecursionError, yaml.YAMLError) as exc:
         if isinstance(exc, ScopeError):
             raise
         raise ScopeError(f"Scope file could not be read ({type(exc).__name__}): {path}") from None
@@ -123,7 +123,10 @@ def parse_scope(data: object, path: Path) -> Scope:
     engagement, network = data.get("engagement"), data.get("network")
     if not isinstance(engagement, dict) or not isinstance(network, dict):
         raise ScopeError("Scope file: engagement and network sections are required")
-    lab_id = str(engagement.get("lab_id") or "").strip()
+    lab_id, interface = engagement.get("lab_id"), network.get("vpn_interface")
+    if any(isinstance(value, (list, dict, set)) for value in (lab_id, interface)):
+        raise ScopeError("Scope file: lab_id and vpn_interface must be text")
+    lab_id = str(lab_id or "").strip()
     if not lab_id or lab_id.startswith("REPLACE_WITH"):
         raise ScopeError("Scope file: set engagement.lab_id")
     unknown = sorted(str(key) for key in set(network) - _NETWORK_KEYS)
@@ -151,7 +154,7 @@ def parse_scope(data: object, path: Path) -> Scope:
     if any(not _MAC.fullmatch(item) for item in bssids):
         raise ScopeError("Scope file: allowed_bssids must be MAC addresses")
     return Scope(path, lab_id, _expiry(engagement.get("expires_at")), tuple(networks),
-                 tuple(domains), tuple(bssids), str(network.get("vpn_interface") or "").strip())
+                 tuple(domains), tuple(bssids), str(interface or "").strip())
 
 
 def active_scope(path: Path | None = None) -> Scope:

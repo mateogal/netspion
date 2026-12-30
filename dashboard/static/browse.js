@@ -102,7 +102,8 @@ function confirmDelete(name, all) {
     h("p", {}, `${folder ? `Se borran sus ${all.length} proyectos` : "Se borra el proyecto"} con ${plural(sum("tasks"), "prueba", "pruebas")}, ${plural(sum("findings"), "hallazgo", "hallazgos")}, `,
       "el alcance, los resultados y los informes guardados. ", h("strong", {}, "No se puede deshacer.")),
     folder && h("ul", { class: "small muted" }, all.map((p) => h("li", {}, p.name + (p.archived ? " (archivado)" : "")))),
-    h("p", { class: "muted small" }, "Las pruebas de la consola que añadiste a mano no se borran: quedan sin asignar."),
+    h("p", { class: "muted small" }, "Las pruebas de la consola que añadiste a mano no se borran: quedan sin asignar. ",
+      data && h("button", { type: "button", class: "link", onclick: () => saveCopy(all, folder ? `la carpeta «${name}»` : `«${name}»`) }, "Guardar antes una copia")),
     h("form", { onsubmit: act(async () => {
       await each(all, false, async (p) => {
         await api(`projects/${p.id}/delete`, { confirm: p.id });
@@ -116,16 +117,80 @@ function confirmDelete(name, all) {
   if (data) typed.focus();
 }
 
+// ── Copies of projects ──────────────────────────────────────────────────────
+
+// A dialog whose work may take a while: shows that it is moving and what went wrong. If it was closed meanwhile,
+// another one may be open now: here() tells whether it is still this one.
+function slowForm(label, name, text, work, ...children) {
+  const progress = h("div", { hidden: true, role: "status" }, bar(null, text), h("p", { class: "muted small" }, text));
+  const problem = h("p", { class: "bad", role: "alert", hidden: true }), here = () => node.isConnected && $("dialog").open;
+  const cancel = h("button", { type: "button", onclick: dismissDialog }, "Cancelar");
+  const node = h("form", { onsubmit: act(async () => {
+    progress.hidden = false;
+    problem.hidden = cancel.disabled = true;
+    try { await work(here); } catch (error) {
+      if (!here()) throw error;
+      problem.textContent = error.message;
+      problem.hidden = false;
+    } finally { progress.hidden = true; cancel.disabled = false; }
+  }) }, children, progress, problem, h("div", { class: "row end" }, cancel, h("button", { class: "primary" }, icon(name), label)));
+  return node;
+}
+
+function saveCopy(all, what) {
+  if (project && unsaved() && all.some((p) => p.id === project.id)) return toast("Guarda antes lo que tienes a medias: la copia no lo incluiría.");
+  const running = all.reduce((n, p) => n + p.running, 0), archived = all.filter((p) => p.archived).length;
+  openDialog(h("h2", {}, `Guardar copia de ${what}`),
+    h("p", {}, all.length > 1 && `${all.length} proyectos${archived ? `, ${plural(archived, "archivado", "archivados")}` : ""}. `,
+      "Un archivo .zip con todo: datos, alcance, resultados, hallazgos e informes guardados. Puedes recuperarlo en este equipo o en otro."),
+    running > 0 && h("p", {}, `Hay ${plural(running, "prueba", "pruebas")} en marcha: se guarda lo que hayan mostrado hasta ahora.`),
+    h("div", { class: "notice" }, icon("alert"), h("div", {}, "No está cifrado y contiene información del cliente: guárdalo en un lugar seguro.")),
+    slowForm("Guardar copia", "save", "Preparando la copia…", async (here) => {
+      const copy = await api("copies", { projects: all.map((p) => p.id) });
+      if (!here()) return; // nobody is waiting for it any more
+      h("a", { href: "/api/copies/" + copy.key, download: copy.name }).click();
+      closeDialog();
+      toast(`Copia en tus descargas: ${copy.name} (${sizeOf(copy.size)})`);
+    }));
+  $("dialog").className = "narrow";
+}
+
+function restoreCopy() {
+  const file = h("input", { type: "file", accept: ".zip,application/zip", required: true, "data-ask": "no" });
+  openDialog(h("h2", {}, "Recuperar una copia"),
+    h("p", {}, "Elige el archivo .zip que guardaste desde Netspion. No sobrescribe nada: si el proyecto ya está en este equipo, se recupera aparte."),
+    slowForm("Recuperar", "restore", "Recuperando la copia…", async (here) => {
+      const { projects } = await api("restore", file.files[0]);
+      await reloadState();
+      if (here()) showRecovered(projects); else toast(`Copia recuperada: ${plural(projects.length, "proyecto", "proyectos")}`);
+    }, field("Archivo de la copia", file)));
+  $("dialog").className = "narrow";
+}
+
+function showRecovered(projects) {
+  const ids = projects.map((p) => p.id), again = projects.filter((p) => p.again).length;
+  openDialog(h("h2", {}, projects.length === 1 ? "Proyecto recuperado" : `${projects.length} proyectos recuperados`),
+    h("div", { class: "panel flush" }, state.projects.filter((p) => ids.includes(p.id)).map((p) => h("div", { class: "project" },
+      h("div", { class: "grow" }, link(`#/${p.id}/tests`, { class: "cover" }, p.name),
+        h("div", { class: "muted small" }, [p.client, plural(p.tasks, "prueba", "pruebas"), plural(p.findings, "hallazgo", "hallazgos")].join(" · "))), scopePill(p.scope)))),
+    again > 0 && h("p", {}, again === 1 && projects.length === 1 ? "Ya tenías uno con ese nombre, así que este lleva la fecha de la copia." : "Los que ya tenías con el mismo nombre llevan la fecha de la copia."),
+    h("p", { class: "muted" }, "El alcance viene de la copia: revísalo antes de lanzar pruebas."),
+    h("div", { class: "row end" }, h("button", { type: "button", class: "primary", onclick: closeDialog }, "Cerrar")));
+  $("dialog").className = "narrow";
+}
+
 const guarded = (work) => () => busy(work).catch((error) => toast(error.message));
 const projectMenu = (p) => menu(`Acciones de ${p.name}`, () => [
   ["Pruebas", () => visit(`#/${p.id}/tests`)], ["Resultados", () => visit(`#/${p.id}/results`)],
   ["Informe", () => visit(`#/${p.id}/report`)], ["Datos y alcance", () => visit(`#/${p.id}/setup`)],
+  ["Guardar copia…", () => saveCopy([p], `«${p.name}»`)],
   [p.archived ? "Sacar del archivo" : "Archivar proyecto", guarded(() => setArchived([p], !p.archived))],
   ["Eliminar proyecto…", () => confirmDelete(p.name, [p]), true]]);
 // A folder may be showing only some of its projects; its actions reach all of them.
 const clientMenu = (client) => menu(`Acciones de ${client.name}`, () => {
   const all = state.projects.filter((p) => plain(p.client) === client.key), active = all.filter((p) => !p.archived);
   return [["Nuevo proyecto", () => newProject(client.name)], ["Cambiar nombre del cliente", () => renameClient(client)],
+    ["Guardar copia de la carpeta…", () => saveCopy(all, `la carpeta «${client.name}»`)],
     active.length ? ["Archivar carpeta", guarded(() => setArchived(active, true))] : ["Sacar carpeta del archivo", guarded(() => setArchived(all, false))],
     ["Eliminar carpeta…", () => confirmDelete(client.name, all), true]];
 });
@@ -221,11 +286,13 @@ function renderHome() {
   if (!state.projects.length) {
     return fill($("main"), topbar(), temporaryNotice(), h("div", { class: "panel" }, empty("folder", "Crea tu primer proyecto",
       "Cada proyecto reúne el alcance, las pruebas, los hallazgos y el informe. Los proyectos se guardan en la carpeta de su cliente.",
-      h("button", { class: "primary", type: "button", onclick: () => newProject() }, icon("plus"), "Nuevo proyecto"))));
+      h("button", { class: "primary", type: "button", onclick: () => newProject() }, icon("plus"), "Nuevo proyecto"),
+      h("button", { type: "button", onclick: restoreCopy }, icon("restore"), "Recuperar una copia"))));
   }
   const list = h("div", { id: "home-list" }), tiles = h("div", { id: "home-tiles", class: "tiles" }), filters = h("div", { id: "home-filters" });
   const select = (key, label, items) => h("select", { "aria-label": label, title: label, value: home[key], onchange: (event) => { home[key] = event.target.value; fillHome(); } }, options(items));
-  fill($("main"), topbar(), h("div", { class: "head" }, h("h1", { class: "grow" }, "Proyectos"),
+  fill($("main"), topbar(), h("div", { class: "head" }, h("h1", { class: "grow" }, "Proyectos"), menu("Copias de seguridad", () => [
+    ["Guardar copia de todo…", () => saveCopy(state.projects, "todos los proyectos")], ["Recuperar una copia…", restoreCopy]]),
     h("button", { class: "primary", type: "button", onclick: () => newProject() }, icon("plus"), "Nuevo proyecto")), temporaryNotice(), tiles,
   h("div", { class: "toolbar" }, searchBox("Buscar cliente o proyecto", home.query, (value) => { home.query = value; fillHome(); }),
     select("group", "Agrupar", { client: "Agrupar por cliente", none: "Sin agrupar" }),
@@ -285,6 +352,8 @@ function paletteItems() {
     for (const t of project.tasks.slice(0, 200)) add("Resultados", t.title, t.command, () => openOutput(t.id), "clock");
   }
   add("Acciones", "Nuevo proyecto", "", () => newProject(), "plus");
+  if (project) add("Acciones", "Guardar copia de este proyecto", project.details.name, () => saveCopy([ownSummary()], `«${project.details.name}»`), "save");
+  add("Acciones", "Recuperar una copia", "Proyectos guardados en un archivo", restoreCopy, "restore");
   add("Acciones", "Todos los proyectos", "", () => visit("#"), "home");
   return items;
 }

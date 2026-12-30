@@ -73,6 +73,7 @@ _PUBLIC_P_TOOLS = {"nmap", "nc", "ncat", "netcat", "msfvenom"}
 _TOOL_SECRETS = {"ffuf": {"-b", "-d"}, "gobuster": {"--cookies"}, "wpscan": {"--api-token", "--http-auth"},
                  "whatweb": {"-c"}}
 _PROJECT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
+_MAX_METADATA = 65536
 _NTLM_RE = re.compile(r"(?i)(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])")
 
 
@@ -193,9 +194,14 @@ def _validate_command(command: Sequence[object]) -> list[str]:
     return argv
 
 
+def program_name(command: Sequence[str]) -> str:
+    """Name of the tool, also when the command was run on another system."""
+    return re.split(r"[\\/]", command[0])[-1]
+
+
 def sensitive_flags(command: Sequence[str]) -> set[str]:
     """Lower-case options of this command whose value is a secret."""
-    tool = re.split(r"[\\/]", command[0])[-1].lower().removesuffix(".exe") if command else ""
+    tool = program_name(command).lower().removesuffix(".exe") if command else ""
     flags = _SENSITIVE_FLAGS | _TOOL_SECRETS.get(tool, set())
     return flags - {"-p"} if tool in _PUBLIC_P_TOOLS else flags
 
@@ -240,6 +246,11 @@ _redact_command = redact_command  # compatibility for old integrations
 
 def format_command(command: Sequence[str]) -> str:
     return shlex.join(redact_command(command))
+
+
+def terminal_text(text: str) -> str:
+    """The text on one line. It may come from somebody else's copy, so nothing in it can control the terminal."""
+    return "".join(char if char.isprintable() else " " for char in text)
 
 
 def _safe_stem(executable: str) -> str:
@@ -614,8 +625,8 @@ def _valid_record(data: dict, path: Path) -> ProcessRecord:
     record = ProcessRecord(**data)
     if not isinstance(record.task_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,160}", record.task_id):
         raise ValueError("Invalid task ID")
-    if path.stem != record.task_id or type(record.pid) is not int or record.pid <= 0:
-        raise ValueError("Invalid task identity")
+    if path.stem != record.task_id or type(record.pid) is not int or record.pid < (record.status == "running"):
+        raise ValueError("Invalid task identity")  # PID 0: it finished on another computer
     if record.status not in {"running", "completed", "failed", "terminated", "unknown"}:
         raise ValueError("Invalid task status")
     if record.mode not in VALID_MODES or not isinstance(record.started_at, str):
@@ -645,6 +656,38 @@ def _valid_record(data: dict, path: Path) -> ProcessRecord:
     return record
 
 
+def portable_command(record: ProcessRecord) -> list[str]:
+    """The command without the folder of its results, which only exists on the computer that ran it."""
+    folder = str(Path(record.stdout_path).parent)
+    return [part.replace(folder + "/", "").replace(folder + "\\", "") or part and "." for part in record.command]
+
+
+def adopt(data: dict, project: str, folder: Path) -> ProcessRecord:
+    """Register a finished task that comes from another computer, with its logs in ``folder``.
+
+    It has no process here, so it never gets a PID that could be signalled. If
+    its identity is already in use, the record returned has a new one.
+    """
+    for moment in (data.get("started_at"), data.get("ended_at")):
+        datetime.fromisoformat(moment)
+    task_id = data.get("task_id")
+    while True:
+        record = _valid_record({
+            "task_id": task_id, "pid": 0, "project": project,
+            **{key: data.get(key) for key in ("command", "mode", "started_at", "ended_at", "status", "returncode", "action")},
+            "stdout_path": str(folder / f"{task_id}.out.log"), "stderr_path": str(folder / f"{task_id}.err.log"),
+        }, PROCESS_DIR / f"{task_id}.json")
+        content = json.dumps(record.public_dict(), indent=2)
+        if len(content) > _MAX_METADATA:
+            raise ValueError("Task metadata is too large")
+        try:
+            with private_open(_metadata_path(record)) as handle:
+                handle.write(content)
+            return record
+        except FileExistsError:
+            task_id = f"{task_id.rpartition('-')[0][:150] or 'task'}-{uuid.uuid4().hex[:8]}"
+
+
 # Finished tasks no longer change, and the panel lists them every few seconds:
 # metadata path -> (modification time, size, validated record).
 _FINISHED: dict[Path, tuple[int, int, ProcessRecord]] = {}
@@ -660,7 +703,7 @@ def _load_registry() -> dict[str, ProcessRecord]:
     for path in PROCESS_DIR.glob("*.json"):
         try:
             info = path.lstat()
-            if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+            if not stat.S_ISREG(info.st_mode) or info.st_size > _MAX_METADATA:
                 continue
             modified, size, record = _FINISHED.get(path, (0, 0, None))
             if record is None or (modified, size) != (info.st_mtime_ns, info.st_size):
@@ -700,15 +743,15 @@ def showRunningProcs() -> None:
     for record in records:
         color = sf.success if record.status == "running" else (sf.fail if record.status == "failed" else sf.info)
         print(
-            f"Task: {record.task_id} || PID: {record.pid} || Mode: {record.mode} || "
-            f"Status: {color(record.status.upper())} || Command: {shlex.join(record.command)}"
+            f"Task: {record.task_id} || PID: {record.pid or '-'} || Mode: {record.mode} || "
+            f"Status: {color(record.status.upper())} || Command: {terminal_text(shlex.join(record.command))}"
         )
 
 
 def _find_record(identifier: int | str) -> ProcessRecord | None:
     value = str(identifier).strip()
     for record in list_processes():
-        if str(record.pid) == value or record.task_id == value:
+        if (record.pid and str(record.pid) == value) or record.task_id == value:
             return record
     return None
 

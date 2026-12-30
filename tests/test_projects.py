@@ -39,10 +39,10 @@ class ProjectCase(unittest.TestCase):
         self.addCleanup(environment.stop)
         self.id = projects.create("Auditoría web", "ACME <u>")["id"]
 
-    def launch(self, code, project=True):
+    def launch(self, code, *arguments, project=True):
         context = projects.context(self.id) if project else None
         with contextlib.redirect_stdout(io.StringIO()):
-            record = rt.runBackground([sys.executable, "-c", code], projects.results_directory(self.id, "t")
+            record = rt.runBackground([sys.executable, "-c", code, *arguments], projects.results_directory(self.id, "t")
                                       if project else self.root / "loose", context=context)
         deadline = time.monotonic() + 15
         while rt._find_record(record.task_id).status == "running" and time.monotonic() < deadline:

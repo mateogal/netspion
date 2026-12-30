@@ -144,8 +144,9 @@ En el equipo de un cliente, hazlo solo con su permiso y quítalo al terminar.
 - Python: entorno propio en `~/.local/share/netspion/venv`. No cambia el del sistema.
 - Herramientas que no ofrece tu distribución: `~/.local/share/netspion/tools`.
 
-El instalador no copia clientes ni proyectos de otro equipo. Para llevarlos, copia
-`~/netspion` por un medio cifrado: contiene datos de tus clientes.
+El instalador no copia clientes ni proyectos de otro equipo. Para llevarlos usa una
+[copia de seguridad](dashboard.md#copias-de-seguridad): guárdala en un equipo y recupérala en
+el otro. Muévela por un medio cifrado: contiene datos de tus clientes.
 
 ## Mantenimiento
 

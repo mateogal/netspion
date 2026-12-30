@@ -62,6 +62,8 @@ El AP es especial: salir de su submenú intenta restaurar la sesión de red.
 | process_errors ID [--follow] [--lines N] | Cola de stderr |
 | end_process ID | Detiene el proceso/grupo registrado, no procesos por nombre |
 | project [use ID \| new CLIENTE NOMBRE \| none] | Consulta o cambia el proyecto activo |
+| project export ID\|all [ARCHIVO] | Guarda una copia completa de un proyecto, o de todos |
+| project import ARCHIVO | Recupera los proyectos de una copia |
 | exec_mode [background\|terminal] | Consulta o cambia el modo global |
 
 Se acepta PID por compatibilidad; prefiere task_id para no confundir tareas históricas.

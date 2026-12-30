@@ -76,7 +76,9 @@ class ScopeFileTests(ScopeCase):
             ('"2999-01-01T00:00:00Z"', '"someday"'), ("192.0.2.0/28", "192.0.2.5/28"),
             ("192.0.2.0/28", "0.0.0.0/0"), ("192.0.2.0/28", "lab.htb"), ("allowed_targets", "allowed_target"),
             ('"lab.htb"', '"*"'), ('"lab.htb"', '"http://lab.htb"'), ("02:00:00:00:00:01", "any"),
-            ("schema_version: 1", "schema_version: ["),
+            ("schema_version: 1", "schema_version: ["), ("schema_version: 1", "schema_version: " + "[" * 5000),
+            # Written out, a few lines like these would fill the memory.
+            ('"fixture-lab"', "[&a [1, 1], &b [*a, *a], [*b, *b]]"), ("vpn_interface: tun0", "vpn_interface: {a: 1}"),
         ):
             with self.subTest(new=new):
                 self.replace(old, new)

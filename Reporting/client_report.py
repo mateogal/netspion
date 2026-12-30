@@ -13,7 +13,6 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 from html import escape
-from pathlib import Path
 
 from utils import evidence, projects, run_task as rt
 
@@ -174,12 +173,11 @@ def pending(project: dict) -> list[str]:
 
 def command_line(record: rt.ProcessRecord) -> str:
     """Redacted command without the operator's local results path."""
-    folder = str(Path(record.stdout_path).parent)
-    return rt.format_command([part.replace(folder + "/", "").replace(folder + "\\", "") for part in record.command])
+    return rt.format_command(rt.portable_command(record))
 
 
 def _evidence_block(number: int, item: dict, record: rt.ProcessRecord | None) -> str:
-    title = item["title"] or (Path(record.command[0]).name if record else item["task_id"])
+    title = item["title"] or (rt.program_name(record.command) if record else item["task_id"])
     out = [f'<article id="e{number}"><h3>E-{number:02d}. {escape(title)}</h3>']
     if item["note"]:
         out.append(_rich(_mask(item["note"], item["mask"])))
@@ -265,8 +263,8 @@ def build(project_id: str) -> str:
     if details["conclusion"]:
         sections.append(("Conclusiones", _rich(details["conclusion"])))
     if selected:
-        rows = [[f'<a href="#e{n}">E-{n:02d}</a>', escape(item["title"] or Path(r.command[0]).name if r else item["title"]),
-                 f"<code>{escape(Path(r.command[0]).name)}</code>" if r else "—", _moment(r.started_at) if r else "—",
+        rows = [[f'<a href="#e{n}">E-{n:02d}</a>', escape(item["title"] or rt.program_name(r.command) if r else item["title"]),
+                 f"<code>{escape(rt.program_name(r.command))}</code>" if r else "—", _moment(r.started_at) if r else "—",
                  _STATUS[r.status] if r else "—"] for n, (item, r) in enumerate(selected, 1)]
         sections.append(("Pruebas realizadas", "<p>Ejecuciones seleccionadas como respaldo de este informe.</p>"
                          + _table(["ID", "Prueba", "Herramienta", "Inicio", "Resultado"], rows)))

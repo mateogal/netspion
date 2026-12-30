@@ -48,6 +48,8 @@ const ICONS = {
   tune: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
   file: "M6 3h8l4 4v14H6zM14 3v4h4",
   menu: "M4 6h16M4 12h16M4 18h16",
+  save: "M12 4v11M7 10.5l5 5 5-5M5 20h14",
+  restore: "M12 15.5v-11M7 9l5-5 5 5M5 20h14",
 };
 
 function icon(name, label) {
@@ -82,8 +84,8 @@ function toast(message) {
 }
 
 async function api(path, body) {
-  const options = body === undefined ? {} : {
-    method: "POST", headers: { "Content-Type": "application/json", "X-Netspion": "1" }, body: JSON.stringify(body) };
+  const file = body instanceof Blob, options = body === undefined ? {} : { method: "POST",
+    headers: { "Content-Type": file ? "application/zip" : "application/json", "X-Netspion": "1" }, body: file ? body : JSON.stringify(body) };
   let response;
   try { response = await fetch("/api/" + path, options); } catch { throw new Error("El panel no responde. ¿Sigue abierto en la terminal?"); }
   const data = await response.json().catch(() => ({}));
@@ -102,6 +104,7 @@ async function busy(work) {
 const act = (work) => async (event) => {
   event.preventDefault();
   const button = event.submitter || event.currentTarget;
+  $("toast").classList.remove("show"); // what it says is about something earlier
   button.disabled = true;
   button.classList.add("working");
   try { await busy(work); } catch (error) { toast(error.message); } finally { button.disabled = false; button.classList.remove("working"); }
@@ -215,6 +218,8 @@ function leave() {
 const lines = (text) => text.split("\n").map((s) => s.trim()).filter(Boolean);
 const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const matches = (query, ...texts) => { const all = plain(texts.join(" ")); return plain(query).split(" ").every((word) => all.includes(word)); };
+const sizeOf = (bytes) => { const [unit, size] = bytes < 1e6 ? ["KB", 1e3] : bytes < 1e9 ? ["MB", 1e6] : ["GB", 1e9];
+  return `${(bytes / size).toLocaleString("es", { maximumFractionDigits: bytes < 1e6 ? 0 : 1 })} ${unit}`; };
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const when = (iso) => new Date(iso).toLocaleString("es", { dateStyle: "short", timeStyle: "medium" });
 const dayOf = (iso) => new Date(iso).toLocaleDateString("es", { day: "numeric", month: "short", year: "numeric" });

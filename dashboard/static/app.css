@@ -42,6 +42,8 @@ button.open.working::before{display:none}
 label{display:block;margin-bottom:12px}label>span{display:block;font-size:13px;color:var(--muted);margin-bottom:3px}
 input:not([type=checkbox]),select,textarea{font:inherit;width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
 textarea{min-height:90px;resize:vertical}textarea.tall{min-height:150px}
+::file-selector-button{font:inherit;color:var(--ink);cursor:pointer;margin-right:10px;padding:3px 10px;border-radius:6px;border:1px solid var(--line);background:var(--raised)}
+::file-selector-button:hover{background:var(--hover)}
 .command{font-family:var(--mono);font-size:12.5px;margin-bottom:8px}
 .search{position:relative;flex:1 1 240px;min-width:0}.search .icon{position:absolute;left:10px;top:50%;translate:0 -50%;color:var(--muted);pointer-events:none}
 .search input{padding-left:33px!important;background:var(--panel)!important}

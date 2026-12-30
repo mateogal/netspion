@@ -65,10 +65,10 @@ def private_open(path: str | os.PathLike, mode: str = "x"):
     """Open a regular owned file without following the final symlink."""
     target = Path(path)
     private_directory(target.parent)
-    if mode not in {"x", "a"}:
+    if mode not in {"x", "xb", "a"}:
         raise ValueError("private_open supports exclusive creation or append")
-    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-    flags |= os.O_EXCL if mode == "x" else os.O_APPEND
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | (getattr(os, "O_BINARY", 0) if mode == "xb" else 0)
+    flags |= os.O_APPEND if mode == "a" else os.O_EXCL
     if _is_link(target):
         raise ValueError(f"Refusing symlinked file: {target}")
     fd = os.open(target, flags, 0o600)
@@ -80,14 +80,16 @@ def private_open(path: str | os.PathLike, mode: str = "x"):
             if info.st_uid != os.geteuid():
                 raise PermissionError(f"Storage file belongs to another user: {target}")
             os.fchmod(fd, 0o600)
+        if mode == "xb":
+            return os.fdopen(fd, "wb")
         return os.fdopen(fd, "a" if mode == "a" else "w", encoding="utf-8", errors="replace")
     except BaseException:
         os.close(fd)
         raise
 
 
-def _patiently(operation: Callable):
-    """Run it, waiting briefly on Windows while the file is being read or replaced."""
+def patiently(operation: Callable):
+    """Run it, waiting briefly on Windows while another program, such as an antivirus, holds the file."""
     deadline = time.monotonic() + 2.0
     while True:
         try:
@@ -100,7 +102,7 @@ def _patiently(operation: Callable):
 
 def read_text(path: str | os.PathLike) -> str:
     """Read a file that atomic_write may be replacing at this moment."""
-    return _patiently(lambda: Path(path).read_text(encoding="utf-8"))
+    return patiently(lambda: Path(path).read_text(encoding="utf-8"))
 
 
 def atomic_write(path: str | os.PathLike, content: str) -> None:
@@ -115,7 +117,7 @@ def atomic_write(path: str | os.PathLike, content: str) -> None:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        _patiently(lambda: os.replace(temporary, target))
+        patiently(lambda: os.replace(temporary, target))
     finally:
         Path(temporary).unlink(missing_ok=True)
 

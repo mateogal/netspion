@@ -7,11 +7,13 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import socket
 import sys
 import threading
 import time
 import unittest
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from dashboard import server as web
@@ -42,10 +44,10 @@ class PanelCase(_cases.ProjectCase):
         base = {k: v for k, v in (base | (headers or {})).items() if v is not None}
         connection = http.client.HTTPConnection("127.0.0.1", self.web.port, timeout=15)
         try:
-            connection.request(method, path, json.dumps(body) if body is not None else None, base)
+            connection.request(method, path, body if body is None or isinstance(body, bytes) else json.dumps(body), base)
             response = connection.getresponse()
-            self.headers, text = response.headers, response.read().decode()
-            return response.status, json.loads(text) if response.headers.get_content_type() == "application/json" else text
+            self.headers, content, kind = response.headers, response.read(), response.headers.get_content_type()
+            return response.status, json.loads(content) if kind == "application/json" else content if kind == "application/zip" else content.decode()
         finally:
             connection.close()
 
@@ -57,9 +59,11 @@ class DashboardTests(PanelCase):
     def test_every_data_route_requires_the_session(self):
         for headers in ({"Cookie": None}, {"Cookie": f"{self.web.cookie}=wrong"}, {"Cookie": "other=" + self.web.session}):
             for method, path in (("GET", "/api/state"), ("GET", f"/api/projects/{self.id}/report"),
-                                 ("POST", f"/api/projects/{self.id}/run"), ("POST", "/api/projects")):
+                                 ("POST", f"/api/projects/{self.id}/run"), ("POST", "/api/projects"),
+                                 ("POST", "/api/copies"), ("GET", "/api/copies/x")):
                 with self.subTest(path=path, headers=headers):
                     self.assertEqual(self.request(method, path, {} if method == "POST" else None, headers=headers)[0], 401)
+            self.assertEqual(self.request("POST", "/api/restore", b"", headers={"Content-Type": "application/zip", **headers})[0], 401)
 
     def test_login_exchanges_the_token_for_a_strict_cookie(self):
         self.assertEqual(self.request("POST", "/api/login", {"token": "x"}, headers={"Cookie": None})[0], 401)
@@ -241,6 +245,49 @@ class DashboardTests(PanelCase):
         self.assertIn("resultado &lt;1&gt;", html)
         self.assertIn("attachment", self.headers["Content-Disposition"])
         self.assertIn("default-src 'none'", self.headers["Content-Security-Policy"])
+
+    def test_a_copy_is_downloaded_once_and_can_be_recovered(self):
+        self.launch("print('salida')")
+        status, copy = self.request("POST", "/api/copies", {"projects": [self.id, self.id]})
+        self.assertEqual((status, copy["name"].startswith(f"copia-{self.id}-")), (200, True))
+        path = "/api/copies/" + copy["key"]
+        status, content = self.request("GET", path)
+        self.assertEqual((status, len(content), self.headers["Content-Type"], self.headers["Content-Disposition"]),
+                         (200, copy["size"], "application/zip", f'attachment; filename="{copy["name"]}"'))
+        self.assertEqual(self.request("GET", path)[0], 404)
+        status, body = self.request("POST", "/api/restore", content, headers={"Content-Type": "application/zip"})
+        self.assertEqual((status, len(body["projects"]), body["projects"][0]["again"], body["projects"][0]["tasks"]), (200, 1, True, 1))
+        self.assertEqual(len(self.request("GET", "/api/state")[1]["projects"]), 2)
+
+    def test_copies_nobody_downloads_are_discarded(self):
+        for chosen in (None, [], self.id, [5], ["missing-000000"], [self.id, "../x"]):
+            with self.subTest(chosen=chosen):
+                self.assertEqual(self.request("POST", "/api/copies", {"projects": chosen})[0], 400)
+        self.assertEqual(self.web.copies, {})
+        with patch.object(web.threading, "Timer") as timer:
+            key = web._save_copy(self.web.copies, {"projects": [self.id]})["key"]
+        file = self.web.copies[key][1]
+        timer.call_args.args[1]()
+        self.assertEqual((self.web.copies, file.closed), ({}, True))
+        self.assertEqual(self.request("GET", "/api/copies/" + key)[0], 404)
+
+    def test_an_upload_that_is_not_a_whole_copy_from_this_page_changes_nothing(self):
+        kind = {"Content-Type": "application/zip"}
+        for headers, status in (({}, 403), ({**kind, "X-Netspion": None}, 403), ({**kind, "Origin": "http://evil.example"}, 403),
+                                ({**kind, "Content-Length": "x"}, 411), ({**kind, "Content-Length": "-1"}, 411), (kind, 400)):
+            with self.subTest(headers=headers):
+                self.assertEqual(self.request("POST", "/api/restore", b"PK", headers=headers)[0], status)
+        with patch.object(web.shutil, "disk_usage", return_value=SimpleNamespace(free=1)):
+            self.assertEqual(self.request("POST", "/api/restore", b"PK", headers=kind)[0], 507)
+        with socket.create_connection(("127.0.0.1", self.web.port), timeout=15) as connection:
+            connection.sendall(f"POST /api/restore HTTP/1.1\r\nHost: 127.0.0.1:{self.web.port}\r\nCookie: {self.cookie}\r\nX-Netspion: 1\r\n"
+                               "Content-Type: application/zip\r\nContent-Length: 900\r\n\r\nPK".encode())
+            connection.shutdown(socket.SHUT_WR)  # the page was closed halfway
+            answer = connection.makefile("rb").read().decode()
+        self.assertIn(" 400 ", answer.splitlines()[0])
+        self.assertIn("incompleta", answer)
+        self.assertEqual([path.name for path in self.root.iterdir()], ["projects"])
+        self.assertEqual(len(projects.list_projects()), 1)
 
     def test_bad_bodies_and_internal_errors_do_not_stop_the_server(self):
         for body in ([], "x", 5):

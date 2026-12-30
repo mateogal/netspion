@@ -26,10 +26,11 @@ from pathlib import Path
 from utils import cvss
 from utils import run_task as rt
 from utils import scope
-from utils.storage import atomic_write, contained_path, exclusive, private_directory, read_text
+from utils.storage import atomic_write, contained_path, exclusive, patiently, private_directory, read_text
 
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 FINDING_STATES = ("open", "fixed", "accepted")
+MAX_EVIDENCE = 500
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
 _FINDING_ID = re.compile(r"[a-f0-9]{8}")
 _TASK_ID = re.compile(r"[A-Za-z0-9_.-]{1,160}")
@@ -59,6 +60,12 @@ def _text(value: object, limit: int, label: str) -> str:
     if any(ord(c) < 32 and c not in "\n\t" for c in value):
         raise ProjectError(f"{label}: contiene caracteres de control")
     return value
+
+
+def slug(text: str) -> str:
+    """The text in plain letters, for identifiers and file names."""
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:40].strip("-")
 
 
 def _task_ids(value: object) -> list[str]:
@@ -107,6 +114,10 @@ def load(project_id: str) -> dict:
     return data
 
 
+def store(data: dict) -> None:
+    atomic_write(directory(data["id"]) / "project.json", json.dumps(data, indent=2, ensure_ascii=False))
+
+
 def list_projects() -> list[dict]:
     projects = []
     if _root().is_dir():
@@ -134,28 +145,25 @@ def _editing(project_id: str):
     with _one_at_a_time():
         data = load(project_id)
         yield data
-        atomic_write(directory(project_id) / "project.json", json.dumps(data, indent=2, ensure_ascii=False))
+        store(data)
 
 
 def create(name: str, client: str) -> dict:
     name, client = _text(name, 120, "Nombre"), _text(client, 120, "Cliente")
     if not name or not client:
         raise ProjectError("Indica el cliente y el nombre del proyecto")
-    plain = unicodedata.normalize("NFKD", f"{client} {name}").encode("ascii", "ignore").decode().lower()
-    slug = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:40].strip("-") or "proyecto"
     data = {
-        "schema": 1, "id": f"{slug}-{uuid.uuid4().hex[:6]}",
+        "schema": 1, "id": f"{slug(f'{client} {name}') or 'proyecto'}-{uuid.uuid4().hex[:6]}",
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "details": {**dict.fromkeys(DETAILS, ""), "name": name, "client": client,
                     "classification": "Confidencial", "version": "1.0", "started_on": date.today().isoformat()},
         "attached": [], "evidence": [], "findings": [],
     }
-    path = private_directory(directory(data["id"])) / "project.json"
-    atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False))
+    store(data)
     return data
 
 
-def update_details(project_id: str, changes: dict) -> dict:
+def _clean_details(changes: object) -> dict:
     if not isinstance(changes, dict) or set(changes) - set(DETAILS):
         raise ProjectError("Datos del proyecto no válidos")
     clean = {key: _text(value, DETAILS[key], key) for key, value in changes.items()}
@@ -167,9 +175,34 @@ def update_details(project_id: str, changes: dict) -> dict:
                 raise ProjectError("Las fechas deben tener el formato AAAA-MM-DD") from None
     if any(key in clean and not clean[key] for key in ("name", "client")):
         raise ProjectError("El cliente y el nombre no pueden quedar vacíos")
+    return clean
+
+
+def update_details(project_id: str, changes: dict) -> dict:
+    clean = _clean_details(changes)
     with _editing(project_id) as data:
         data["details"].update(clean)
     return data
+
+
+def rebuild(copied: dict, project_id: str, renamed: dict[str, str]) -> dict:
+    """The data of a project that comes from a copy, checked like what is typed in the panel.
+
+    ``renamed`` is the identity on this computer of each task in the copy.
+    """
+    details, evidence = _clean_details(copied["details"]), [_clean_evidence(item) for item in copied["evidence"]]
+    if not {"name", "client"} <= set(details) or len(evidence) > MAX_EVIDENCE:
+        raise ProjectError("Datos del proyecto no válidos")
+    for item in evidence:
+        item["task_id"] = renamed.get(item["task_id"], item["task_id"])
+    findings, chosen = [_clean_finding(item) for item in copied["findings"]], {item["task_id"] for item in evidence}
+    for item in findings:
+        item["evidence"] = [i for i in (renamed.get(i, i) for i in item["evidence"]) if i in chosen]
+    return {
+        "schema": 1, "id": project_id, "archived": copied.get("archived") is True,
+        "created_at": datetime.fromisoformat(copied["created_at"]).isoformat(timespec="seconds"),
+        "details": {**dict.fromkeys(DETAILS, ""), **details}, "attached": [], "evidence": evidence, "findings": findings,
+    }
 
 
 def set_archived(project_id: str, archived: object) -> dict:
@@ -193,13 +226,13 @@ def delete(project_id: str) -> None:
         # Renamed first, so an interruption never leaves half a project in the list.
         doomed = contained_path(path.with_name(f".deleted-{project_id}-{uuid.uuid4().hex[:6]}"), rt.get_results_root())
         try:
-            path.rename(doomed)
+            patiently(lambda: path.rename(doomed))
         except OSError:
             raise ProjectError("No se eliminó nada: otro programa está usando los archivos del proyecto") from None
     # Nobody looks for that folder any more, and deleting a large one must not hold up other changes.
     try:
         rt.forget_project(project_id)
-        shutil.rmtree(doomed)
+        patiently(lambda: shutil.rmtree(doomed))
     except (OSError, RuntimeError):
         raise ProjectError(f"El proyecto ya no aparece en el panel, pero quedaron archivos sin borrar. Bórralos a mano: {doomed}") from None
 
@@ -280,14 +313,9 @@ def attach(project_id: str, task_ids: object) -> dict:
 # been open for a while would undo what another one added.
 
 
-def save_evidence(project_id: str, item: dict) -> dict:
-    """Add the output of a task to the report, or replace what was chosen from it.
-
-    Output is referenced by line ranges and read from the log when the report
-    is built, so evidence cannot drift from what the tool actually printed.
-    """
-    if not isinstance(item, dict) or str(item.get("task_id")) not in {r.task_id for r in tasks(project_id)}:
-        raise ProjectError("La evidencia debe ser una tarea de este proyecto")
+def _clean_evidence(item: object) -> dict:
+    if not isinstance(item, dict):
+        raise ProjectError("Evidencia no válida")
     first, last = item.get("first", 1), item.get("last", 60)
     if type(first) is not int or type(last) is not int or not 1 <= first <= last or last - first >= 2000:
         raise ProjectError("Rango de líneas no válido (máximo 2000 líneas)")
@@ -296,17 +324,28 @@ def save_evidence(project_id: str, item: dict) -> dict:
     mask = item.get("mask", [])
     if not isinstance(mask, list) or len(mask) > 50:
         raise ProjectError("Lista de textos a ocultar no válida")
-    clean = {
-        "task_id": item["task_id"], "title": _text(item.get("title"), 200, "Título"),
+    return {
+        "task_id": _task_ids([item.get("task_id")])[0], "title": _text(item.get("title"), 200, "Título"),
         "note": _text(item.get("note"), 8000, "Comentario"), "stream": item.get("stream", "stdout"),
         "first": first, "last": last, "mask": [m for m in (_text(v, 200, "Texto oculto") for v in mask) if m],
     }
+
+
+def save_evidence(project_id: str, item: dict) -> dict:
+    """Add the output of a task to the report, or replace what was chosen from it.
+
+    Output is referenced by line ranges and read from the log when the report
+    is built, so evidence cannot drift from what the tool actually printed.
+    """
+    clean = _clean_evidence(item)
+    if clean["task_id"] not in {r.task_id for r in tasks(project_id)}:
+        raise ProjectError("La evidencia debe ser una tarea de este proyecto")
     with _editing(project_id) as data:
         chosen = [e["task_id"] for e in data["evidence"]]
         if clean["task_id"] in chosen:
             data["evidence"][chosen.index(clean["task_id"])] = clean
-        elif len(chosen) >= 500:
-            raise ProjectError("El informe admite 500 evidencias como máximo")
+        elif len(chosen) >= MAX_EVIDENCE:
+            raise ProjectError(f"El informe admite {MAX_EVIDENCE} evidencias como máximo")
         else:
             data["evidence"].append(clean)
     return data
@@ -336,8 +375,7 @@ def delete_evidence(project_id: str, task_id: object) -> dict:
 # ── Findings ─────────────────────────────────────────────────────────────────
 
 
-def save_finding(project_id: str, values: dict) -> dict:
-    """Create a finding, or replace the one whose id is given."""
+def _clean_finding(values: object) -> dict:
     if not isinstance(values, dict):
         raise ProjectError("Hallazgo no válido")
     finding = {key: _text(values.get(key), limit, key) for key, limit in _FINDING_TEXT.items()}
@@ -356,16 +394,21 @@ def save_finding(project_id: str, values: dict) -> dict:
     if finding["severity"] not in SEVERITIES or finding["status"] not in FINDING_STATES:
         raise ProjectError("Severidad o estado no válidos")
     finding["evidence"] = _task_ids(values.get("evidence", []))
-    identifier = values.get("id") or uuid.uuid4().hex[:8]
-    if not isinstance(identifier, str) or not _FINDING_ID.fullmatch(identifier):
+    finding["id"] = values.get("id") or uuid.uuid4().hex[:8]
+    if not isinstance(finding["id"], str) or not _FINDING_ID.fullmatch(finding["id"]):
         raise ProjectError("Hallazgo no válido")
+    return finding
+
+
+def save_finding(project_id: str, values: dict) -> dict:
+    """Create a finding, or replace the one whose id is given."""
+    finding = _clean_finding(values)
     with _editing(project_id) as data:
         if set(finding["evidence"]) - {item["task_id"] for item in data["evidence"]}:
             raise ProjectError("Primero añade esas tareas al informe")
-        positions = [i for i, f in enumerate(data["findings"]) if f["id"] == identifier]
+        positions = [i for i, f in enumerate(data["findings"]) if f["id"] == finding["id"]]
         if values.get("id") and not positions:
             raise ProjectError("El hallazgo ya no existe")
-        finding["id"] = identifier
         if positions:
             data["findings"][positions[0]] = finding
         else:
