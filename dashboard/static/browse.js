@@ -65,8 +65,8 @@ const knownClient = (name) => clientNames().find((n) => plain(n) === plain(name)
 
 // Links inside the panel ask before losing unsaved text.
 const link = (hash, props, ...children) => h("a", { href: hash, ...props,
-  onclick: (event) => { if (leave()) { dirty = false; document.body.classList.remove("side-open"); } else event.preventDefault(); } }, children);
-const visit = (hash) => { if (leave()) { dirty = false; location.hash = hash; } };
+  onclick: (event) => { if (leave()) document.body.classList.remove("side-open"); else event.preventDefault(); } }, children);
+const visit = (hash) => { if (leave()) location.hash = hash; };
 
 // ── Actions on projects and clients ─────────────────────────────────────────
 
@@ -94,11 +94,10 @@ async function setArchived(all, archived) {
 // What is deleted cannot be recovered, so with data inside the name must be typed.
 function confirmDelete(name, all) {
   if (all.some((p) => p.running)) return toast("Hay pruebas en marcha: espera a que terminen o detenlas antes de eliminar.");
-  if (!leave()) return;
   const sum = (key) => all.reduce((n, p) => n + p[key], 0), folder = all.length > 1, active = all.filter((p) => !p.archived);
   const data = sum("tasks") + sum("findings") > 0 || folder;
   const button = h("button", { class: "danger", disabled: data }, "Eliminar para siempre");
-  const typed = h("input", { autocomplete: "off", spellcheck: "false", oninput: () => { button.disabled = plain(typed.value) !== plain(name); } });
+  const typed = h("input", { "data-ask": "no", autocomplete: "off", spellcheck: "false", oninput: () => { button.disabled = plain(typed.value) !== plain(name); } });
   openDialog(h("h2", {}, `Eliminar «${name}»`),
     h("p", {}, `${folder ? `Se borran sus ${all.length} proyectos` : "Se borra el proyecto"} con ${plural(sum("tasks"), "prueba", "pruebas")}, ${plural(sum("findings"), "hallazgo", "hallazgos")}, `,
       "el alcance, los resultados y los informes guardados. ", h("strong", {}, "No se puede deshacer.")),
@@ -107,11 +106,11 @@ function confirmDelete(name, all) {
     h("form", { onsubmit: act(async () => {
       await each(all, false, async (p) => {
         await api(`projects/${p.id}/delete`, { confirm: p.id });
-        if (project && project.id === p.id) { project = null; dirty = false; location.hash = ""; }
+        if (project && project.id === p.id) { project = null; fill($("main"), topbar(), skeleton()); location.hash = ""; }
       }).finally(closeDialog);
       toast(folder ? "Carpeta eliminada" : "Proyecto eliminado");
     }) }, data && field(`Para confirmar, escribe: ${name}`, typed),
-    h("div", { class: "row end" }, h("button", { type: "button", onclick: closeDialog }, "Cancelar"),
+    h("div", { class: "row end" }, h("button", { type: "button", onclick: dismissDialog }, "Cancelar"),
       active.length > 0 && h("button", { type: "button", onclick: act(async () => { await setArchived(active, true); closeDialog(); }) }, icon("archive"), "Mejor archivar"), button)));
   $("dialog").className = "narrow";
   if (data) typed.focus();
@@ -137,19 +136,17 @@ function newProject(clientName = "") {
   const name = h("input", { required: true, maxlength: 120, placeholder: "Ej.: Auditoría web 2026" });
   openDialog(h("h2", {}, "Nuevo proyecto"), h("form", { onsubmit: act(async () => {
     const { id } = await api("projects", { name: name.value, client: knownClient(client.value) });
-    dirty = false;
     closeDialog();
     state = await api("state");
     location.hash = `#/${id}/setup`;
   }) }, field("Cliente (elige uno o escribe uno nuevo)", client), h("datalist", { id: "clients" }, clientNames().map((n) => h("option", { value: n }))),
   field("Nombre del proyecto (será el título del informe)", name),
-  h("div", { class: "row end" }, h("button", { type: "button", onclick: closeDialog }, "Cancelar"), h("button", { class: "primary" }, "Crear"))));
+  h("div", { class: "row end" }, h("button", { type: "button", onclick: dismissDialog }, "Cancelar"), h("button", { class: "primary" }, "Crear"))));
   $("dialog").className = "narrow";
   if (clientName) name.focus();
 }
 
 function renameClient(client) {
-  if (!leave()) return;
   const all = state.projects.filter((p) => plain(p.client) === client.key);
   const input = h("input", { required: true, maxlength: 120, value: client.name });
   openDialog(h("h2", {}, "Cambiar nombre del cliente"),
@@ -157,12 +154,11 @@ function renameClient(client) {
     h("form", { onsubmit: act(async () => {
       const name = plain(input.value) === client.key ? input.value : knownClient(input.value);
       for (const p of all) await api(`projects/${p.id}/details`, { client: name });
-      dirty = false;
       closeDialog();
       if (project) { project = await api("projects/" + project.id); render(); }
       await reloadState();
     }) }, field("Nombre", input),
-    h("div", { class: "row end" }, h("button", { type: "button", onclick: closeDialog }, "Cancelar"), h("button", { class: "primary" }, "Guardar"))));
+    h("div", { class: "row end" }, h("button", { type: "button", onclick: dismissDialog }, "Cancelar"), h("button", { class: "primary" }, "Guardar"))));
   $("dialog").className = "narrow";
 }
 
@@ -283,10 +279,10 @@ function paletteItems() {
   }
   if (project) {
     for (const phase of catalog.phases) for (const step of phase.steps) {
-      add("Configurar una prueba", step.title, phase.title.replace(/^\d+\. /, ""), () => { if (leave()) { dirty = false; return configure(step); } }, "tune");
+      add("Configurar una prueba", step.title, phase.title.replace(/^\d+\. /, ""), () => configure(step), "tune");
     }
-    for (const f of project.findings) add("Hallazgos", f.title, SEVERITY[f.severity], () => { if (leave()) { dirty = false; editFinding(f); } }, "alert");
-    for (const t of project.tasks.slice(0, 200)) add("Resultados", t.title, t.command, () => { if (leave()) { dirty = false; return openOutput(t.id); } }, "clock");
+    for (const f of project.findings) add("Hallazgos", f.title, SEVERITY[f.severity], () => editFinding(f), "alert");
+    for (const t of project.tasks.slice(0, 200)) add("Resultados", t.title, t.command, () => openOutput(t.id), "clock");
   }
   add("Acciones", "Nuevo proyecto", "", () => newProject(), "plus");
   add("Acciones", "Todos los proyectos", "", () => visit("#"), "home");

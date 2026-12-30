@@ -8,7 +8,9 @@ import os
 import stat
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Callable, Iterator
 
 
 def _is_link(path: Path) -> bool:
@@ -84,16 +86,21 @@ def private_open(path: str | os.PathLike, mode: str = "x"):
         raise
 
 
-def _replace(source: str, target: Path) -> None:
-    """os.replace, waiting briefly on Windows while another thread reads target."""
+def _patiently(operation: Callable):
+    """Run it, waiting briefly on Windows while the file is being read or replaced."""
     deadline = time.monotonic() + 2.0
     while True:
         try:
-            return os.replace(source, target)
+            return operation()
         except PermissionError:
             if os.name != "nt" or time.monotonic() >= deadline:
                 raise
             time.sleep(0.01)
+
+
+def read_text(path: str | os.PathLike) -> str:
+    """Read a file that atomic_write may be replacing at this moment."""
+    return _patiently(lambda: Path(path).read_text(encoding="utf-8"))
 
 
 def atomic_write(path: str | os.PathLike, content: str) -> None:
@@ -108,6 +115,48 @@ def atomic_write(path: str | os.PathLike, content: str) -> None:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        _replace(temporary, target)
+        _patiently(lambda: os.replace(temporary, target))
     finally:
         Path(temporary).unlink(missing_ok=True)
+
+
+def _lock(fd: int) -> bool:
+    """Take the lock now, or return False if another program holds it."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (BlockingIOError, PermissionError):
+        return False
+    except OSError:
+        pass  # a shared folder without locks: saving there is better than refusing to
+    return True
+
+
+@contextmanager
+def exclusive(path: str | os.PathLike, timeout: float = 10.0) -> Iterator[None]:
+    """Hold a lock file that other programs respect; TimeoutError if it stays taken.
+
+    It does not exclude the threads of this program from each other on every
+    system, so those need their own lock. If the program dies, the system frees it.
+    """
+    with private_open(path, "a") as handle:
+        deadline = time.monotonic() + timeout
+        while not _lock(handle.fileno()):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Lock held by another program: {path}")
+            time.sleep(0.01)
+        try:
+            yield
+        finally:
+            if os.name == "nt":  # elsewhere closing the file is enough
+                import msvcrt
+                os.lseek(handle.fileno(), 0, os.SEEK_SET)
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass

@@ -19,27 +19,41 @@ const CVSS = {
   A: ["Disponibilidad", { N: "Ninguna", L: "Baja", H: "Alta" }],
 };
 
-let state = null, catalog = null, project = null, tab = "tests", dirty = false, timer = 0, writes = 0;
+let state = null, catalog = null, project = null, tab = "tests", timer = 0, writes = 0;
 const targets = {}; // per project: target, profile and phase chosen in Tests
 const results = { query: "", status: "all", group: "phase", open: new Set() };
 const found = { query: "", status: "open" };
 
-const post = async (operation, body) => { project = await api(`projects/${project.id}/${operation}`, body); writes++; };
-const leave = () => !dirty || confirm("Hay cambios sin guardar. ¿Descartarlos?");
+async function post(operation, body) {
+  const id = project.id, fresh = await api(`projects/${id}/${operation}`, body);
+  writes++;
+  if (project && project.id === id) project = fresh; // another one may have been opened meanwhile
+}
 const badge = (severity) => h("span", { class: "badge sev-" + severity }, SEVERITY[severity]);
 const statusMark = (status) => h("span", { class: "status " + status, title: STATUS[status] },
   status === "running" ? spinner(STATUS[status]) : icon(STATUS_ICON[status], STATUS[status]));
 const taskById = (id) => project.tasks.find((t) => t.id === id);
 
-function form(onsubmit, ...children) {
-  return h("form", { oninput: () => { dirty = true; }, onsubmit: act(async () => { await onsubmit(); dirty = false; }) }, children);
+// A form of the page: what is typed in it stays until it is saved or discarded, even if the page is drawn again.
+function form(name, done, save, ...children) {
+  const node = h("form", { id: `${name}-${project.id}`, "data-kept": true, onsubmit: act(async () => {
+    const sent = controls(node).map((c) => c.value);
+    await save();
+    controls(node).forEach((c, i) => { c.defaultValue = sent[i]; }); // what was typed meanwhile is not saved yet
+    if (node.isConnected) render();
+    toast(done);
+  }) }, children);
+  for (const c of controls(node)) c.defaultValue = c.value;
+  return node;
 }
+// Only what was changed here, so as not to undo what was saved from another window.
+const saveDetails = (parts) => post("details", Object.fromEntries(Object.entries(parts).filter(([, c]) => isEdited(c)).map(([key, c]) => [key, c.value])));
 
 // ── Navigation ──────────────────────────────────────────────────────────────
 
 async function route() {
   const [, id, wanted] = location.hash.split("/");
-  dirty = false;
+  route.shown = location.hash;
   closeMenu();
   document.body.classList.remove("side-open");
   if ($("dialog").open) closeDialog();
@@ -75,6 +89,7 @@ const ownSummary = () => ({ id: project.id, name: project.details.name, client: 
   running: running().length, tasks: project.tasks.length, findings: project.findings.length });
 
 function render() {
+  const typed = keptForms().map((node) => [node.id, controls(node).map((c) => isEdited(c) ? c.value : null)]);
   const d = project.details, siblings = state.projects.filter((p) => plain(p.client) === plain(d.client) && (!p.archived || p.id === project.id));
   const client = siblings.length > 1 ? menu(`Proyectos de ${d.client}`, () => siblings.map((p) => [p.name, () => visit(`#/${p.id}/tests`)]),
     h("button", { type: "button", class: "crumb" }, d.client, icon("chevron"))) : h("span", {}, d.client);
@@ -83,6 +98,7 @@ function render() {
     h("div", { class: "head" }, h("h1", {}, d.name), h("div", { id: "head-pills", class: "row grow" }), projectMenu(ownSummary())),
     h("nav", { id: "tabs", class: "tabs", "aria-label": "Secciones del proyecto" }), ...body);
   fillHead();
+  for (const [id, values] of typed) if ($(id)) controls($(id)).forEach((c, i) => { c.value = values[i] ?? c.value; });
 }
 
 function fillHead() {
@@ -118,8 +134,9 @@ async function pulse() {
     if (fresh && project && project.id === id && writes === before) {
       const old = new Map(project.tasks.map((t) => [t.id, t.status]));
       for (const t of fresh.tasks) if (old.get(t.id) === "running" && t.status !== "running") toast(`${t.title}: ${STATUS[t.status].toLowerCase()}`);
+      const scoped = JSON.stringify(fresh.scope) !== JSON.stringify(project.scope);
       project = fresh;
-      fillHead();
+      if (scoped && (tab === "tests" || tab === "cves")) render(); else fillHead();
       if (tab === "tests" && $("activity")) { fillActivity(); fillPhases(); }
       if (tab === "results" && $("results")) fillResults();
     } else if (!project && !id && changed) fillHome();
@@ -136,11 +153,15 @@ async function pulse() {
 const TARGET = { domain: "Dominio", url: "URL", network: "IP o red" };
 const bare = (network) => network.replace(/\/(32|128)$/, "");
 
-// Target and profile of each project while the page is open, taken from its scope.
+// Target and profile of each project while the page is open. What was not typed by hand follows the scope.
 function targetOf() {
   const s = project.scope, domain = s.domains.find((d) => !d.startsWith("*.")) || "", network = bare(s.targets[0] || "");
   const host = domain || (network.includes("/") ? "" : network.includes(":") ? `[${network}]` : network);
-  return targets[project.id] ??= { domain, network, url: host && `https://${host}/`, profile: "balanced", phase: "recon" };
+  const suggested = { domain, network, url: host && `https://${host}/` };
+  const target = targets[project.id] ??= { ...suggested, suggested, profile: "balanced", phase: "recon" };
+  for (const key of Object.keys(TARGET)) if (target[key] === target.suggested[key]) target[key] = suggested[key];
+  target.suggested = suggested;
+  return target;
 }
 const profileOf = () => catalog.profiles.find((p) => p.name === targetOf().profile);
 
@@ -293,7 +314,7 @@ async function configure(step, given) {
     }) }, h("div", { class: "grid" }, fields), h("h3", {}, "Comando"),
     h("p", { class: "muted small" }, "Puedes cambiarlo a mano. Se comprueba el alcance al ejecutarlo; los campos secretos aparecen como {{campo}}."),
     commands, problem, reset,
-    h("div", { class: "row end" }, h("button", { type: "button", onclick: closeDialog }, "Cancelar"), run)));
+    h("div", { class: "row end" }, h("button", { type: "button", onclick: dismissDialog }, "Cancelar"), run)));
 }
 
 // ── Activity: what is running, waiting and just finished ────────────────────
@@ -398,14 +419,14 @@ async function importTasks() {
       closeDialog(); render(); toast("Ejecuciones importadas");
     }) }, h("div", { class: "checks" }, available.map((t, i) => h("label", {}, boxes[i],
       h("span", {}, `${when(t.started_at)} · `, h("code", {}, t.command))))),
-    h("div", { class: "row end" }, h("button", { type: "button", onclick: closeDialog }, "Cancelar"), h("button", { class: "primary" }, "Importar"))));
+    h("div", { class: "row end" }, h("button", { type: "button", onclick: dismissDialog }, "Cancelar"), h("button", { class: "primary" }, "Importar"))));
 }
 
 // ── Output viewer and evidence editor ───────────────────────────────────────
 
 async function openOutput(id) {
   const saved = project.evidence.find((e) => e.task_id === id);
-  const stream = h("select", { value: saved ? saved.stream : "stdout" }, options({ stdout: "Salida", stderr: "Errores y avisos" }));
+  const stream = h("select", { value: saved ? saved.stream : "stdout", "data-ask": "no" }, options({ stdout: "Salida", stderr: "Errores y avisos" }));
   const first = h("input", { type: "number", min: 1, required: true, value: saved ? saved.first : 1 });
   const last = h("input", { type: "number", min: 1, required: true, value: saved ? saved.last : 60 });
   const title = h("input", { maxlength: 200, value: saved ? saved.title : "", placeholder: "Ej.: Enumeración de servicios" });
@@ -462,10 +483,8 @@ async function openOutput(id) {
   stream.addEventListener("change", () => load(true).catch((error) => toast(error.message)));
   await load(true);
 
-  const others = project.evidence.filter((e) => e.task_id !== id);
   const save = act(async () => {
-    const item = { task_id: id, stream: stream.value, first: +first.value, last: +last.value, title: title.value, note: note.value, mask: lines(mask.value) };
-    await post("evidence", { items: saved ? project.evidence.map((e) => (e.task_id === id ? item : e)) : [...others, item] });
+    await post("evidence", { task_id: id, stream: stream.value, first: +first.value, last: +last.value, title: title.value, note: note.value, mask: lines(mask.value) });
     closeDialog(); render(); toast("Guardado en el informe");
   });
   const task = taskById(id);
@@ -477,8 +496,8 @@ async function openOutput(id) {
       field("Título en el informe", title), field("Comentario", note),
       field("Textos que se ocultarán en el informe (contraseñas, tokens, datos personales)", mask)]),
       h("div", { class: "row end" },
-        saved && h("button", { type: "button", onclick: act(async () => { await post("evidence", { items: others }); closeDialog(); render(); }) }, "Quitar del informe"),
-        h("button", { type: "button", onclick: closeDialog }, "Cerrar"),
+        saved && h("button", { type: "button", onclick: act(async () => { await post("evidence-delete", { task_id: id }); closeDialog(); render(); }) }, "Quitar del informe"),
+        h("button", { type: "button", onclick: dismissDialog }, "Cerrar"),
         h("button", { class: "primary" }, saved ? "Guardar" : "Añadir al informe"))));
   const picking = () => output.classList.toggle("picking", choice.open);
   choice.addEventListener("toggle", picking);
@@ -556,17 +575,13 @@ function editFinding(existing, draft) {
   h("div", { class: "row end" }, existing && h("button", { type: "button", onclick: act(async () => {
     if (!confirm("¿Eliminar este hallazgo? No se puede deshacer.")) return;
     await post("finding-delete", { id: f.id }); closeDialog(); render(); }) }, "Eliminar"),
-  h("button", { type: "button", onclick: closeDialog }, "Cancelar"), h("button", { class: "primary" }, "Guardar"))));
+  h("button", { type: "button", onclick: dismissDialog }, "Cancelar"), h("button", { class: "primary" }, "Guardar"))));
 }
 
 // ── Report ──────────────────────────────────────────────────────────────────
 
 function renderReport() {
-  const move = (index, step) => act(async () => {
-    const items = [...project.evidence];
-    items.splice(index + step, 0, ...items.splice(index, 1));
-    await post("evidence", { items }); render();
-  });
+  const move = (e, step) => act(async () => { await post("evidence-move", { task_id: e.task_id, step }); render(); });
   const d = project.details;
   const area = (key) => h("textarea", { class: "tall", value: d[key] });
   const texts = { executive_summary: area("executive_summary"), methodology: area("methodology"), limitations: area("limitations"), conclusion: area("conclusion") };
@@ -586,20 +601,19 @@ function renderReport() {
       return h("div", { class: "item" }, h("span", { class: "badge" }, `E-${String(i + 1).padStart(2, "0")}`),
         h("div", { class: "grow" }, h("h3", {}, e.title || (task ? task.title : e.task_id)), h("code", {}, task ? task.command : "Tarea no disponible"),
           h("span", { class: "muted small" }, `Líneas ${e.first} a ${e.last}`)),
-        h("button", { type: "button", "aria-label": "Subir", disabled: i === 0, onclick: move(i, -1) }, "↑"),
-        h("button", { type: "button", "aria-label": "Bajar", disabled: i === project.evidence.length - 1, onclick: move(i, 1) }, "↓"),
+        h("button", { type: "button", "aria-label": "Subir", disabled: i === 0, onclick: move(e, -1) }, "↑"),
+        h("button", { type: "button", "aria-label": "Bajar", disabled: i === project.evidence.length - 1, onclick: move(e, 1) }, "↓"),
         h("button", { type: "button", onclick: act(() => openOutput(e.task_id)) }, "Editar"));
     }) : h("p", { class: "muted" }, "Abre un resultado y pulsa “Añadir al informe”."), { class: "panel" }),
-    h("section", { class: "panel" }, h("h2", {}, "Textos"), form(async () => {
-      await post("details", Object.fromEntries(Object.entries(texts).map(([k, v]) => [k, v.value]))); render(); toast("Textos guardados");
-    }, section("executive_summary", "Resumen ejecutivo", "Para dirección, sin tecnicismos."), section("methodology", "Metodología", "Qué se probó y cómo."),
+    h("section", { class: "panel" }, h("h2", {}, "Textos"), form("texts", "Textos guardados", () => saveDetails(texts),
+    section("executive_summary", "Resumen ejecutivo", "Para dirección, sin tecnicismos."), section("methodology", "Metodología", "Qué se probó y cómo."),
     section("limitations", "Limitaciones", "Qué no se pudo probar y por qué."), section("conclusion", "Conclusiones", "Estado general y próximos pasos."),
     h("p", { class: "muted small" }, "Separa párrafos con una línea en blanco. Las líneas que empiezan por “- ” forman una lista."),
     h("button", { class: "primary" }, "Guardar textos")))];
 }
 
 function warnUnsaved(event) {
-  if (dirty) { event.preventDefault(); toast("Guarda los textos antes de generar el informe."); }
+  if (unsaved()) { event.preventDefault(); toast("Guarda los textos antes de generar el informe."); }
 }
 
 // ── Project details and scope ───────────────────────────────────────────────
@@ -613,7 +627,7 @@ function renderSetup() {
   const labels = { client: "Cliente", name: "Nombre del proyecto", company: "Tu empresa", tester: "Auditor", contact: "Contacto",
     classification: "Clasificación del documento", version: "Versión del informe", started_on: "Inicio", ended_on: "Fin" };
   const area = (value, placeholder) => h("textarea", { value: value.join("\n"), placeholder, spellcheck: "false" });
-  const targets = area(s.targets, "203.0.113.10\n203.0.113.0/28"), domains = area(s.domains, "cliente.example\n*.cliente.example");
+  const networks = area(s.targets, "203.0.113.10\n203.0.113.0/28"), domains = area(s.domains, "cliente.example\n*.cliente.example");
   const bssids = area(s.bssids, "02:00:00:00:00:01"), vpn = h("input", { value: s.vpn_interface, placeholder: "tun0" });
   const local = s.expires_at && new Date(s.expires_at);
   const day = local ? [local.getFullYear(), local.getMonth() + 1, local.getDate()].map((n) => String(n).padStart(2, "0")).join("-") : "";
@@ -621,18 +635,17 @@ function renderSetup() {
   return [
     h("section", { class: "panel" }, h("h2", {}, "Alcance autorizado"),
       h("p", { class: s.problem ? "bad" : "good" }, s.problem || "Vigente. Se comprueba en cada ejecución."),
-      form(async () => {
-        await post("scope", { targets: lines(targets.value), domains: lines(domains.value), bssids: lines(bssids.value),
+      form("scope", "Alcance guardado", async () => {
+        await post("scope", { targets: lines(networks.value), domains: lines(domains.value), bssids: lines(bssids.value),
           vpn_interface: vpn.value.trim(), expires_at: new Date(expires.value + "T23:59:59").toISOString() });
-        delete targets[project.id];
-        await reloadState(); render(); toast("Alcance guardado");
+        await reloadState();
       }, h("p", { class: "muted small" }, "Incluye solo lo que el cliente autorizó por escrito. “cliente.example” cubre ese nombre; “*.cliente.example”, sus subdominios."),
-      h("div", { class: "grid" }, field("IP y redes (una por línea)", targets), field("Dominios (uno por línea)", domains), field("BSSID Wi-Fi (opcional)", bssids)),
+      h("div", { class: "grid" }, field("IP y redes (una por línea)", networks), field("Dominios (uno por línea)", domains), field("BSSID Wi-Fi (opcional)", bssids)),
       h("div", { class: "grid" }, field("Autorizado hasta (incluido)", expires), field("Interfaz VPN (opcional)", vpn)),
       h("button", { class: "primary" }, "Guardar alcance"))),
-    h("section", { class: "panel" }, h("h2", {}, "Datos del informe"), form(async () => {
-      await post("details", Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, v.value])));
-      await reloadState(); render(); toast("Datos guardados");
+    h("section", { class: "panel" }, h("h2", {}, "Datos del informe"), form("details", "Datos guardados", async () => {
+      await saveDetails(parts);
+      await reloadState();
     }, h("div", { class: "grid" }, Object.entries(parts).map(([k, v]) => field(labels[k], v))), h("button", { class: "primary" }, "Guardar datos"))),
     h("section", { class: "panel row" }, h("div", { class: "grow" }, h("h2", {}, project.archived ? "Proyecto archivado" : "Archivar proyecto"),
       h("p", { class: "muted" }, "Un proyecto archivado sale de la lista principal. No se borra nada y puedes recuperarlo cuando quieras.")),
@@ -654,9 +667,14 @@ async function start() {
   window.addEventListener("hashchange", () => {
     // A new address pasted over an open panel carries a new token.
     if (location.hash.startsWith("#token=")) location.reload();
-    else route().catch((error) => toast(error.message));
+    else if (leave()) route().catch((error) => toast(error.message));
+    else { // the Back button changed the address and the title of the tab, but the page stays
+      history.pushState(null, "", "/" + route.shown);
+      document.title = "";
+      renderTree();
+    }
   });
-  window.addEventListener("beforeunload", (event) => { if (dirty) event.preventDefault(); });
+  window.addEventListener("beforeunload", (event) => { if (unsaved()) event.preventDefault(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pulse(); });
   renderSide();
   await route();

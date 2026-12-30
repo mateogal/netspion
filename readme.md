@@ -133,6 +133,9 @@ pip install -r requirements-dev.txt
 python -m unittest discover -s tests
 ```
 
+Una de ellas usa el panel en Chrome, Chromium o Edge sin abrir ventanas; si no hay ninguno, se
+omite.
+
 ## Licencia
 
 Netspion se hace por y para la comunidad. Es software libre bajo la

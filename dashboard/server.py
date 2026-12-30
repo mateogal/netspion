@@ -313,7 +313,9 @@ _PROJECT_POSTS = {
     "archive": lambda pid, body: projects.set_archived(pid, body.get("archived")),
     "scope": lambda pid, body: projects.set_scope(pid, body),
     "attach": lambda pid, body: projects.attach(pid, body.get("task_ids")),
-    "evidence": lambda pid, body: projects.set_evidence(pid, body.get("items")),
+    "evidence": lambda pid, body: projects.save_evidence(pid, body),
+    "evidence-move": lambda pid, body: projects.move_evidence(pid, body.get("task_id"), body.get("step")),
+    "evidence-delete": lambda pid, body: projects.delete_evidence(pid, body.get("task_id")),
     "finding": lambda pid, body: projects.save_finding(pid, body),
     "finding-delete": lambda pid, body: projects.delete_finding(pid, body.get("id")),
 }

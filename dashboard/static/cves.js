@@ -119,7 +119,7 @@ function openCve(v) {
   v.tests.length ? h("p", {}, v.tests.map((t) => t.tool === "nuclei" ? `Plantilla ${t.name} de Nuclei` : `Script ${t.name} de Nmap`).join(" · "), intrusive && h("span", { class: "bad small" }, " Alguna modifica algo en el objetivo."))
     : h("p", { class: "muted" }, "Ni Nuclei ni los scripts de Nmap tienen una comprobación para ella. Compara la versión instalada con la afectada."),
   h("h3", {}, "Referencias"), h("ul", {}, [`https://nvd.nist.gov/vuln/detail/${v.id}`, ...v.references].map((url) => h("li", {}, outside(url, url)))),
-  h("div", { class: "row end" }, h("button", { type: "button", onclick: closeDialog }, "Cerrar"),
+  h("div", { class: "row end" }, h("button", { type: "button", onclick: dismissDialog }, "Cerrar"),
     h("button", { type: "button", onclick: () => { closeDialog(); editFinding(null, cveFinding(v)); } }, "Crear hallazgo"),
     v.tests.length > 0 && h("button", { type: "button", class: "primary", disabled: Boolean(project.scope.problem), onclick: () => testCves([v]) }, icon("play"), "Probar contra el cliente")));
 }
@@ -168,7 +168,7 @@ function testCves(chosen) {
     h("div", { class: "checks" }, rows.map((r) => r.label)),
     h("p", { class: "muted small" }, "Que una prueba no encuentre nada no demuestra que el cliente esté a salvo: compara también la versión instalada.",
       nuclei.length > 0 && profileOf().values.callbacks !== "No" && " Nuclei usa un servidor externo para detectar fallos ciegos; se desactiva en Ajustar parámetros o con el perfil Sigiloso."),
-    h("div", { class: "row end" }, h("button", { type: "button", onclick: closeDialog }, "Cancelar"),
+    h("div", { class: "row end" }, h("button", { type: "button", onclick: dismissDialog }, "Cancelar"),
       h("button", { type: "button", onclick: act(() => {
         const items = one();
         if (items.length > 1) throw new Error("Para ajustar los parámetros, marca una sola prueba.");

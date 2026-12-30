@@ -23,6 +23,9 @@
 11. Una herramienta u opción nueva necesita su entrada en utils/scope.py: qué
     argumentos son objetivos y cuáles no. Sin ella el lanzamiento se bloquea, y
     tests/test_scope.py lo detecta.
+12. Cambia un proyecto solo con las funciones de utils/projects.py, que guardan por turnos
+    entre programas. Una operación nueva cambia un elemento; no recibe la lista entera, que
+    puede estar desfasada en la ventana que la envía.
 
 ## Pruebas
 
@@ -42,6 +45,12 @@ La suite cubre todos los constructores de shells, argv seleccionados, credencial
 metadata canónica, PID reutilizado, cancelación, terminal IPC, archivos privados,
 reportes, descargas verificadas y rollback con red simulada.
 Las pruebas Linux específicas no se sustituyen por resultados Windows omitidos.
+
+tests/test_interface.py usa el panel como una persona: abre la página en el Chrome, Chromium
+o Edge instalado, sin ventana y con un perfil temporal, y ejecuta en ella tests/interface.js.
+Un fallo de la interfaz se corrige junto con su comprobación ahí. Sin navegador la prueba se
+omite, salvo en GitHub, donde falla.
+
 Para añadir comandos nuevos, incluye casos de error, parámetros vacíos y
 secretos ficticios que jamás deban aparecer en metadata/log de aplicación.
 

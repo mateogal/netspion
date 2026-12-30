@@ -165,9 +165,7 @@ def pending(project: dict) -> list[str]:
         if record is None:
             notes.append(f"Evidencia «{name}»: la tarea ya no está registrada.")
             continue
-        read = evidence.read_lines(record.public_dict(), item["stream"], item["first"], item["last"],
-                                   rt.get_results_root())
-        if not read or not any(line.strip() for line in read[0]):
+        if not evidence.has_text(record.public_dict(), item["stream"], item["first"], item["last"], rt.get_results_root()):
             notes.append(f"Evidencia «{name}»: las líneas elegidas están vacías.")
         if record.status == "running":
             notes.append(f"Evidencia «{name}»: la tarea sigue en ejecución.")

@@ -26,7 +26,7 @@ _cases = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_cases)
 
 
-class DashboardTests(_cases.ProjectCase):
+class PanelCase(_cases.ProjectCase):
     def setUp(self):
         super().setUp()
         self.web = web.Dashboard(0)
@@ -49,6 +49,8 @@ class DashboardTests(_cases.ProjectCase):
         finally:
             connection.close()
 
+
+class DashboardTests(PanelCase):
     def test_listens_on_loopback_only(self):
         self.assertEqual(self.web.server_address[0], "127.0.0.1")
 
@@ -231,7 +233,7 @@ class DashboardTests(_cases.ProjectCase):
         self.assertEqual(self.request("GET", f"{base}/output/{task}")[1]["lines"], ["resultado <1>"])
         self.assertEqual(self.request("GET", f"{base}/output/other")[0], 400)
         self.assertEqual(self.request("POST", f"{base}/stop", {"task_id": task})[0], 409)
-        self.assertEqual(self.request("POST", f"{base}/evidence", {"items": [{"task_id": task}]})[0], 200)
+        self.assertEqual(self.request("POST", f"{base}/evidence", {"task_id": task})[0], 200)
         status, body = self.request("POST", f"{base}/finding", {"title": "H", "severity": "low", "evidence": [task]})
         self.assertEqual((status, body["findings"][0]["evidence"]), (200, [task]))
         status, html = self.request("GET", f"{base}/report?download=1")

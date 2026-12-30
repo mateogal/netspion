@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import re
 import stat
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -101,6 +102,9 @@ def read_lines(record: dict[str, Any], stream: str, first: int, last: int,
     Nmap's progress reports are skipped and do not count as lines.
     None means the log is missing or is not a file this task owns.
     """
+    def text(raw: bytes) -> str:
+        return clean(raw.decode("utf-8", errors="replace"))
+
     handle = open_log(record, stream, results_root)
     if handle is None:
         return None
@@ -111,12 +115,31 @@ def read_lines(record: dict[str, Any], stream: str, first: int, last: int,
             if not raw:
                 return lines, False
             scanned += len(raw)
-            text = clean(raw.decode("utf-8", errors="replace"))
-            if _NMAP_STATS.match(text):
+            # Most lines of a long log are only counted, and cleaning them is slow.
+            if (b"Stats: " in raw or b"Timing: About " in raw) and _NMAP_STATS.match(text(raw)):
                 continue
             number += 1
             if number > last:
                 return lines, True
             if number >= first:
-                lines.append(text)
+                lines.append(text(raw))
     return lines, True
+
+
+@lru_cache(maxsize=2048)
+def _has_text(task_id: str, path: str, stream: str, first: int, last: int, results_root: Path, _version: tuple) -> bool:
+    read = read_lines({"task_id": task_id, f"{stream}_path": path}, stream, first, last, results_root)
+    return read is not None and any(line.strip() for line in read[0])
+
+
+def has_text(record: dict[str, Any], stream: str, first: int, last: int, results_root: Path) -> bool:
+    """Whether those lines show anything.
+
+    The panel asks every few seconds, so the answer is kept until the log changes.
+    """
+    path = str(record.get(f"{stream}_path"))
+    try:
+        info = os.stat(path)
+    except OSError:
+        return False
+    return _has_text(str(record.get("task_id")), path, stream, first, last, results_root, (info.st_mtime_ns, info.st_size))

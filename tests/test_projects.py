@@ -8,10 +8,12 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,6 +21,7 @@ from Reporting import client_report
 from services import REGISTRY
 from utils import cvss, evidence, projects, run_task as rt
 from utils.scope import ScopeError
+from utils.storage import exclusive
 
 
 class ProjectCase(unittest.TestCase):
@@ -91,7 +94,7 @@ class ProjectTests(ProjectCase):
                 projects.attach(other, wanted)
         self.assertEqual(projects.unassigned(), [])
         with self.assertRaises(projects.ProjectError):
-            projects.set_evidence(other, [{"task_id": mine}])
+            projects.save_evidence(other, {"task_id": mine})
 
     def test_deleting_removes_only_that_project_and_its_tasks(self):
         self.scope()
@@ -127,6 +130,22 @@ class ProjectTests(ProjectCase):
             projects.delete(self.id)
         self.assertEqual(projects.list_projects(), [])
 
+    def test_two_programs_editing_a_project_keep_each_others_changes(self):
+        save = "import sys; from utils import projects; projects.save_finding(sys.argv[1], {'title': 'Otro', 'severity': 'low'})"
+        with projects._editing(self.id) as data:
+            other = subprocess.Popen([sys.executable, "-c", save, self.id], cwd=Path(projects.__file__).parents[1],
+                                     env={**os.environ, "NETSPION_RESULTS_DIR": str(self.root)})
+            self.addCleanup(other.wait)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                other.wait(2)  # it waits its turn instead of starting from data about to change
+            data["findings"].append({"id": "00000001", "title": "Este"})
+        self.assertEqual(other.wait(20), 0)
+        self.assertEqual([f["title"] for f in projects.load(self.id)["findings"]], ["Este", "Otro"])
+        with exclusive(self.root / ".projects.lock"), patch.object(projects, "exclusive", partial(exclusive, timeout=0)), \
+                self.assertRaisesRegex(projects.ProjectError, "inténtalo de nuevo"):
+            projects.update_details(self.id, {"tester": "Ana"})
+        self.assertEqual(projects.update_details(self.id, {"tester": "Ana"})["details"]["tester"], "Ana")
+
     def test_nmap_progress_is_reported_while_running_and_left_out_of_the_output(self):
         task = self.launch("print('PORT STATE\\nStats: 0:00:02 elapsed; 0 hosts completed (1 up)\\n"
                            "SYN Stealth Scan Timing: About 12.07% done; ETC: 15:17\\n80/tcp open')")
@@ -149,14 +168,34 @@ class ProjectTests(ProjectCase):
         path.unlink()
         self.assertNotIn(task, {r.task_id for r in rt.list_processes()})
 
+    def test_evidence_is_saved_moved_and_removed_one_by_one(self):
+        tasks = [self.launch(f"print({n})") for n in range(3)]
+        order = lambda data: [tasks.index(e["task_id"]) for e in data["evidence"]]
+        for task in tasks:
+            projects.save_evidence(self.id, {"task_id": task})
+        data = projects.save_evidence(self.id, {"task_id": tasks[1], "title": "Nuevo"})
+        self.assertEqual((order(data), data["evidence"][1]["title"]), ([0, 1, 2], "Nuevo"))
+        self.assertEqual(order(projects.move_evidence(self.id, tasks[2], -1)), [0, 2, 1])
+        self.assertEqual(order(projects.move_evidence(self.id, tasks[0], -1)), [0, 2, 1])
+        self.assertEqual(order(projects.delete_evidence(self.id, tasks[0])), [2, 1])
+        # Another window had already removed it: nothing else changes.
+        self.assertEqual(order(projects.delete_evidence(self.id, tasks[0])), [2, 1])
+        self.assertEqual(order(projects.move_evidence(self.id, tasks[0], 1)), [2, 1])
+        for bad in ({}, [], None, {"task_id": "missing"}, {"task_id": []}, {"task_id": tasks[0], "first": 5, "last": 4},
+                    {"task_id": tasks[0], "last": 9999}, {"task_id": tasks[0], "stream": "x"}, {"task_id": tasks[0], "mask": "x"}):
+            with self.subTest(bad=bad), self.assertRaises(projects.ProjectError):
+                projects.save_evidence(self.id, bad)
+        with self.assertRaises(projects.ProjectError):
+            projects.move_evidence(self.id, tasks[1], 5)
+
     def test_removing_evidence_unlinks_it_from_findings(self):
         task = self.launch("print(1)")
         with self.assertRaises(projects.ProjectError):
             projects.save_finding(self.id, {"title": "x", "severity": "low", "evidence": [task]})
-        projects.set_evidence(self.id, [{"task_id": task}])
+        projects.save_evidence(self.id, {"task_id": task})
         data = projects.save_finding(self.id, {"title": "x", "severity": "low", "evidence": [task]})
         self.assertEqual(data["findings"][0]["evidence"], [task])
-        self.assertEqual(projects.set_evidence(self.id, [])["findings"][0]["evidence"], [])
+        self.assertEqual(projects.delete_evidence(self.id, task)["findings"][0]["evidence"], [])
 
     def test_findings_are_validated_edited_and_deleted(self):
         data = projects.save_finding(self.id, {"title": "RCE", "severity": "info",
@@ -200,8 +239,8 @@ class ReportTests(ProjectCase):
     def test_report_contains_only_the_selection_escaped_and_masked(self):
         task = self.launch("print('uno'); print('\\x1b[31m<script>dos</script>\\x1b[0m clave123'); print('tres')")
         unused = self.launch("print('no-seleccionada')")
-        projects.set_evidence(self.id, [{"task_id": task, "title": "T<i>", "note": "usa clave123", "first": 2, "last": 2,
-                                         "mask": ["clave123"]}])
+        projects.save_evidence(self.id, {"task_id": task, "title": "T<i>", "note": "usa clave123", "first": 2, "last": 2,
+                                         "mask": ["clave123"]})
         projects.save_finding(self.id, {"title": "XSS <img>", "severity": "high", "evidence": [task],
                                         "description": "Uno\n\n- a\n- b"})
         projects.update_details(self.id, {"classification": 'x"}</style><script>'})
@@ -221,14 +260,28 @@ class ReportTests(ProjectCase):
         projects.update_details(self.id, {k: "texto" for k in ("tester", "executive_summary", "methodology")}
                                 | {"ended_on": "2026-01-02"})
         task = self.launch("print('ok')")
-        projects.set_evidence(self.id, [{"task_id": task, "first": 50, "last": 60}])
+        projects.save_evidence(self.id, {"task_id": task, "first": 50, "last": 60})
         projects.save_finding(self.id, {"title": "x", "severity": "low", "evidence": [task], **dict.fromkeys(
             ("affected", "description", "impact", "remediation"), "texto")})
         self.assertEqual(client_report.pending(projects.load(self.id)),
                          [f"Evidencia «{task}»: las líneas elegidas están vacías."])
-        projects.set_evidence(self.id, [{"task_id": task}])
+        projects.save_evidence(self.id, {"task_id": task})
         projects.save_finding(self.id, {**projects.load(self.id)["findings"][0], "evidence": [task]})
         self.assertEqual(client_report.pending(projects.load(self.id)), [])
+
+    def test_a_long_output_is_cleaned_only_where_needed_and_checked_once(self):
+        task = self.launch("print('Stats: 0:00:02 elapsed; 0 hosts completed (1 up)'); [print('linea', n) for n in range(1, 5001)]")
+        record = projects.find_task(self.id, task)
+        with patch.object(evidence, "clean", wraps=evidence.clean) as clean:
+            self.assertEqual(evidence.read_lines(record.public_dict(), "stdout", 4998, 4999, self.root), (["linea 4998", "linea 4999"], True))
+        self.assertEqual(clean.call_count, 3)  # the two lines and the one that may be a progress report
+        projects.save_evidence(self.id, {"task_id": task, "first": 5001, "last": 5002})
+        empty = lambda: any("vacías" in note for note in client_report.pending(projects.load(self.id)))
+        with patch.object(evidence, "read_lines", wraps=evidence.read_lines) as read:
+            self.assertEqual((empty(), empty(), read.call_count), (True, True, 1))
+            with open(record.stdout_path, "a", encoding="utf-8") as log:
+                log.write("una mas\n")
+            self.assertEqual((empty(), empty(), read.call_count), (False, False, 2))
 
     def test_ffuf_progress_is_not_mixed_with_results(self):
         progress = ":: Progress: [3/4] :: Job [1/1] :: 0 req/sec :: Duration: [0:00:00] :: Errors: 0 ::"

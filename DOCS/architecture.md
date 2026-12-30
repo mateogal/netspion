@@ -14,7 +14,7 @@ reimplementan escáneres ni se ejecutan herramientas ofensivas durante los tests
 | utils/run_task.py | Validación argv, registro, observación, logs y parada |
 | utils/scope.py | Alcance autorizado: política de objetivos por herramienta, aplicada en run_task |
 | utils/terminal_worker.py | Proceso real en terminal, IPC y código de salida |
-| utils/storage.py | Directorios privados, contención y escrituras atómicas |
+| utils/storage.py | Directorios privados, contención, escrituras atómicas y turnos entre programas |
 | utils/network_session.py | Transacción y journal recuperable del AP |
 | utils/download.py | Descarga temporal y verificación SHA-256 |
 | utils/utils_shell.py | Comandos comunes de tareas y modo |

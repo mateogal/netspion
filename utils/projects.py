@@ -26,14 +26,14 @@ from pathlib import Path
 from utils import cvss
 from utils import run_task as rt
 from utils import scope
-from utils.storage import atomic_write, contained_path, private_directory
+from utils.storage import atomic_write, contained_path, exclusive, private_directory, read_text
 
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 FINDING_STATES = ("open", "fixed", "accepted")
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
 _FINDING_ID = re.compile(r"[a-f0-9]{8}")
 _TASK_ID = re.compile(r"[A-Za-z0-9_.-]{1,160}")
-_LOCK = threading.RLock()
+_LOCK = threading.Lock()
 
 DETAILS = {  # field -> maximum length
     "name": 120, "client": 120, "company": 120, "tester": 120, "contact": 200, "classification": 60,
@@ -97,7 +97,7 @@ def results_directory(project_id: str, category: str) -> Path:
 def load(project_id: str) -> dict:
     path = directory(project_id) / "project.json"
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(read_text(path))
     except FileNotFoundError:
         raise ProjectError(f"No existe el proyecto {project_id}") from None
     except (OSError, ValueError):
@@ -119,9 +119,19 @@ def list_projects() -> list[dict]:
 
 
 @contextmanager
+def _one_at_a_time():
+    """One change at a time, also when two panels are open on the same results."""
+    try:
+        with _LOCK, exclusive(rt.get_results_root() / ".projects.lock"):
+            yield
+    except TimeoutError:
+        raise ProjectError("Otro panel está guardando cambios: inténtalo de nuevo") from None
+
+
+@contextmanager
 def _editing(project_id: str):
     """Read, modify and atomically replace; nothing is written on error."""
-    with _LOCK:
+    with _one_at_a_time():
         data = load(project_id)
         yield data
         atomic_write(directory(project_id) / "project.json", json.dumps(data, indent=2, ensure_ascii=False))
@@ -176,7 +186,7 @@ def delete(project_id: str) -> None:
 
     Tasks attached from the console are not part of it: they become unassigned.
     """
-    with _LOCK:
+    with _one_at_a_time():
         if any(record.status == "running" for record in tasks(project_id)):
             raise ProjectError("Hay pruebas en marcha: espera a que terminen o detenlas antes de eliminar")
         path = directory(project_id)
@@ -186,11 +196,12 @@ def delete(project_id: str) -> None:
             path.rename(doomed)
         except OSError:
             raise ProjectError("No se eliminó nada: otro programa está usando los archivos del proyecto") from None
-        try:
-            rt.forget_project(project_id)
-            shutil.rmtree(doomed)
-        except (OSError, RuntimeError):
-            raise ProjectError(f"El proyecto ya no aparece en el panel, pero quedaron archivos sin borrar. Bórralos a mano: {doomed}") from None
+    # Nobody looks for that folder any more, and deleting a large one must not hold up other changes.
+    try:
+        rt.forget_project(project_id)
+        shutil.rmtree(doomed)
+    except (OSError, RuntimeError):
+        raise ProjectError(f"El proyecto ya no aparece en el panel, pero quedaron archivos sin borrar. Bórralos a mano: {doomed}") from None
 
 
 # ── Scope ────────────────────────────────────────────────────────────────────
@@ -228,7 +239,9 @@ def set_scope(project_id: str, values: dict) -> dict:
     }
     path = scope_path(project_id)
     scope.parse_scope(content, path)  # refuse to store something that cannot be enforced
-    atomic_write(path, yaml.safe_dump(content, sort_keys=False, allow_unicode=True))
+    with _one_at_a_time():
+        load(project_id)  # writing would bring back the folder of a project deleted meanwhile
+        atomic_write(path, yaml.safe_dump(content, sort_keys=False, allow_unicode=True))
     return get_scope(project_id)
 
 
@@ -255,47 +268,68 @@ def find_task(project_id: str, task_id: str) -> rt.ProcessRecord:
 
 
 def attach(project_id: str, task_ids: object) -> dict:
-    with _LOCK:
-        wanted = _task_ids(task_ids)
+    wanted = _task_ids(task_ids)
+    with _editing(project_id) as data:
         if set(wanted) - {r.task_id for r in unassigned()}:
             raise ProjectError("Alguna tarea no existe o ya pertenece a un proyecto")
-        with _editing(project_id) as data:
-            data["attached"] += wanted
+        data["attached"] += wanted
     return data
 
 
-def set_evidence(project_id: str, items: object) -> dict:
-    """Replace the ordered selection of task output for the report.
+# Evidence changes one item at a time: with the whole list, a window that has
+# been open for a while would undo what another one added.
+
+
+def save_evidence(project_id: str, item: dict) -> dict:
+    """Add the output of a task to the report, or replace what was chosen from it.
 
     Output is referenced by line ranges and read from the log when the report
     is built, so evidence cannot drift from what the tool actually printed.
     """
-    if not isinstance(items, list) or len(items) > 500:
-        raise ProjectError("Selección de evidencias no válida")
-    known, clean = {r.task_id for r in tasks(project_id)}, []
-    for item in items:
-        if not isinstance(item, dict) or item.get("task_id") not in known:
-            raise ProjectError("La evidencia debe ser una tarea de este proyecto")
-        if item["task_id"] in {c["task_id"] for c in clean}:
-            raise ProjectError("Una tarea está seleccionada dos veces")
-        first, last = item.get("first", 1), item.get("last", 60)
-        if type(first) is not int or type(last) is not int or not 1 <= first <= last or last - first >= 2000:
-            raise ProjectError("Rango de líneas no válido (máximo 2000 líneas)")
-        if item.get("stream", "stdout") not in ("stdout", "stderr"):
-            raise ProjectError("Salida no válida")
-        mask = item.get("mask", [])
-        if not isinstance(mask, list) or len(mask) > 50:
-            raise ProjectError("Lista de textos a ocultar no válida")
-        clean.append({
-            "task_id": item["task_id"], "title": _text(item.get("title"), 200, "Título"),
-            "note": _text(item.get("note"), 8000, "Comentario"), "stream": item.get("stream", "stdout"),
-            "first": first, "last": last, "mask": [m for m in (_text(v, 200, "Texto oculto") for v in mask) if m],
-        })
+    if not isinstance(item, dict) or str(item.get("task_id")) not in {r.task_id for r in tasks(project_id)}:
+        raise ProjectError("La evidencia debe ser una tarea de este proyecto")
+    first, last = item.get("first", 1), item.get("last", 60)
+    if type(first) is not int or type(last) is not int or not 1 <= first <= last or last - first >= 2000:
+        raise ProjectError("Rango de líneas no válido (máximo 2000 líneas)")
+    if item.get("stream", "stdout") not in ("stdout", "stderr"):
+        raise ProjectError("Salida no válida")
+    mask = item.get("mask", [])
+    if not isinstance(mask, list) or len(mask) > 50:
+        raise ProjectError("Lista de textos a ocultar no válida")
+    clean = {
+        "task_id": item["task_id"], "title": _text(item.get("title"), 200, "Título"),
+        "note": _text(item.get("note"), 8000, "Comentario"), "stream": item.get("stream", "stdout"),
+        "first": first, "last": last, "mask": [m for m in (_text(v, 200, "Texto oculto") for v in mask) if m],
+    }
     with _editing(project_id) as data:
-        data["evidence"] = clean
-        chosen = {c["task_id"] for c in clean}
+        chosen = [e["task_id"] for e in data["evidence"]]
+        if clean["task_id"] in chosen:
+            data["evidence"][chosen.index(clean["task_id"])] = clean
+        elif len(chosen) >= 500:
+            raise ProjectError("El informe admite 500 evidencias como máximo")
+        else:
+            data["evidence"].append(clean)
+    return data
+
+
+def move_evidence(project_id: str, task_id: object, step: object) -> dict:
+    """Move it one place up (-1) or down (1) in the report."""
+    if step not in (-1, 1):
+        raise ProjectError("Movimiento no válido")
+    with _editing(project_id) as data:
+        items = data["evidence"]
+        at = next((i for i, e in enumerate(items) if e["task_id"] == task_id), None)
+        if at is not None and 0 <= at + step < len(items):
+            items[at], items[at + step] = items[at + step], items[at]
+    return data
+
+
+def delete_evidence(project_id: str, task_id: object) -> dict:
+    """Leave a task out of the report and unlink it from the findings."""
+    with _editing(project_id) as data:
+        data["evidence"] = [e for e in data["evidence"] if e["task_id"] != task_id]
         for finding in data["findings"]:
-            finding["evidence"] = [i for i in finding["evidence"] if i in chosen]
+            finding["evidence"] = [i for i in finding["evidence"] if i != task_id]
     return data
 
 

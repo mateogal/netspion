@@ -178,11 +178,37 @@ document.addEventListener("keydown", (event) => {
 });
 
 function openDialog(...children) {
+  openDialog.typed = false;
   $("dialog").className = "";
   $("dialog").replaceChildren(...flat(children));
   if (!$("dialog").open) $("dialog").showModal();
 }
-const closeDialog = () => $("dialog").close();
+const closeDialog = () => { openDialog.typed = false; $("dialog").close(); };
+
+// ── Unsaved text ────────────────────────────────────────────────────────────
+
+const discarding = () => confirm("Hay cambios sin guardar. ¿Descartarlos?");
+
+// Cancel, Escape and the back gesture of a phone. Controls marked data-ask="no" hold nothing worth asking for.
+const dismissDialog = () => { if (!openDialog.typed || discarding()) closeDialog(); };
+$("dialog").addEventListener("input", (event) => { if (event.target.dataset.ask !== "no") openDialog.typed = true; });
+$("dialog").addEventListener("keydown", (event) => { if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); dismissDialog(); } });
+$("dialog").addEventListener("cancel", (event) => { event.preventDefault(); dismissDialog(); });
+
+// In the forms of the page, defaultValue is the saved value: the browser itself can go back to it.
+const keptForms = () => [...document.querySelectorAll("form[data-kept]")];
+const controls = (form) => [...form.querySelectorAll("input,textarea")];
+const isEdited = (control) => control.value !== control.defaultValue;
+const unsaved = () => Boolean(openDialog.typed) || keptForms().some((form) => controls(form).some(isEdited));
+
+// Asks before going somewhere else, and discards the text if the answer is yes.
+function leave() {
+  if (!unsaved()) return true;
+  if (!discarding()) return false;
+  openDialog.typed = false;
+  for (const form of keptForms()) form.reset();
+  return true;
+}
 
 // ── Text ────────────────────────────────────────────────────────────────────
 

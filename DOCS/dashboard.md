@@ -36,6 +36,19 @@ Algunas pruebas de Nmap (SYN, UDP, sistema operativo) necesitan privilegios.
 5. **Informe**: orden de las evidencias, textos y lista de lo que falta. «Abrir
    informe» e imprimir como PDF en A4 genera el documento final.
 
+El objetivo de las pruebas sale del alcance y lo sigue cuando cambia; lo que escribas a mano
+se respeta.
+
+### Textos sin guardar y varias ventanas
+
+Lo que escribes se conserva hasta que lo guardas o lo descartas: guardar el alcance o una
+evidencia no toca lo que tengas a medias en otro formulario. Cerrar una ventana con Escape o
+«Cancelar», cambiar de sección y volver atrás preguntan antes si hay algo sin guardar.
+
+Puedes abrir un proyecto en varias pestañas, o varios paneles sobre la misma carpeta de
+resultados. Cada cambio se aplica sobre lo último guardado: añadir hallazgos o evidencias en
+uno no borra los del otro. Si dos editan el mismo hallazgo o el mismo dato, queda el último.
+
 ### Orden y búsqueda
 
 - **Clientes como carpetas**, en el menú lateral y en la página principal. Los proyectos
@@ -153,6 +166,8 @@ línea: revisa el documento antes de entregarlo.
   results/       # logs y archivos nativos de sus tareas
   reports/       # informes exportados desde la CLI
 ```
+
+`<results_root>/.projects.lock` hace que varios paneles guarden por turnos. Está vacío.
 
 Para archivar un cliente, guarda esa carpeta junto con los `processes/*.json` de
 sus tareas. Las tareas importadas conservan sus logs en la ubicación original.
