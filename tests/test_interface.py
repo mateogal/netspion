@@ -55,8 +55,9 @@ class InterfaceTests(_cases.PanelCase):
                    "--virtual-time-budget=60000", "--dump-dom", self.web.url]
         if hasattr(os, "geteuid") and os.geteuid() == 0:
             command.insert(1, "--no-sandbox")  # as root, which is only the case in a container
+        environment = {**os.environ, **dict.fromkeys(("TMPDIR", "TMP", "TEMP"), profile.name)}  # it leaves folders behind
         with patch.dict(web._FILES, {"/": (self.root / "page.html", "text/html"), "/interface.js": (HERE / "interface.js", "text/javascript")}):
-            result = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=90)
+            result = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=90, env=environment)
         found = re.search(r'<pre id="problems">(.*?)</pre>', result.stdout, re.DOTALL)
         self.assertIsNotNone(found, f"the page did not finish: {result.stdout[-1500:]} {result.stderr[-1500:]}")
         self.assertEqual(json.loads(html.unescape(found[1])), [])
