@@ -9,7 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGES = ("utils", "ActiveDirectory", "Evasion", "Exploitation", "InformationGathering",
+PACKAGES = ("utils", "services", "dashboard", "ActiveDirectory", "Evasion", "Exploitation", "InformationGathering",
             "Osint", "Passwords", "PostExploitation", "Reporting", "WebHacking", "Wifi")
 
 

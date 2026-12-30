@@ -132,11 +132,13 @@ contienen datos de tus clientes sin cifrar: guárdalos cifrados y no los subas a
 | [Seguridad operativa](DOCS/security.md) | [Reglas para agentes](AGENTS.md) y [su contexto](DOCS/agent-context.md) |
 | [Sesiones Wi-Fi](DOCS/wifi-sessions.md) | |
 
-Las pruebas automáticas no lanzan herramientas ni tocan la red:
+Las pruebas automáticas no lanzan herramientas ni tocan la red. Ejecútalas en tu equipo antes de
+publicar un cambio; GitHub solo comprueba lo mínimo:
 
 ```bash
 pip install -r requirements-dev.txt
-python -m unittest discover -s tests
+git add -A
+python tests/check.py
 ```
 
 Una de ellas usa el panel en Chrome, Chromium o Edge sin abrir ventanas; si no hay ninguno, se

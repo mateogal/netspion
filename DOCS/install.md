@@ -150,9 +150,10 @@ el otro. Muévela por un medio cifrado: contiene datos de tus clientes.
 
 ## Mantenimiento
 
-`.github/workflows/installer.yml` hace la instalación completa en Kali, Debian, Ubuntu, Fedora
-y Arch vacíos y en Windows con WSL, arranca cada herramienta (`tests/tools_start.sh`) y abre
-BloodHound, cada vez que cambia el instalador. Al añadir una herramienta, inclúyela en
+Prueba los cambios del instalador en tu equipo, en un contenedor o una máquina virtual vacíos;
+`tests/tools_start.sh` arranca después cada herramienta. `.github/workflows/installer.yml` hace
+la instalación completa en Kali, Debian, Ubuntu, Fedora y Arch y en Windows con WSL, y abre
+BloodHound. Descarga varios GB, así que solo se lanza a mano. Al añadir una herramienta, inclúyela en
 `PANEL_TOOLS` o `CLI_TOOLS` de `install.sh` y, para los demás Linux, en las listas `APT_`,
 `DNF_` y `PACMAN_` o en `NATIVE_` e `install_tools.py`; una prueba lo comprueba. Findomain y
 Assetfinder no publican sumas: su versión está fijada en `install_tools.py` y hay que

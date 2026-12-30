@@ -31,14 +31,16 @@
 
 Usa unittest y mocks para construir comandos. Las pruebas de lifecycle pueden
 ejecutar sys.executable -c con salida inocua y sleep corto; nunca scanners/exploits.
-Para trabajar solo en el núcleo y la CLI, instala requirements-dev.txt. El workflow
-.github/workflows/tests.yml define Linux/Windows con Python 3.10 y 3.13, permisos
-de solo lectura y sin herramientas ofensivas. La definición está añadida; no se
-afirma una ejecución remota en GitHub antes de publicarla.
+Para trabajar solo en el núcleo y la CLI, instala requirements-dev.txt.
+
+**Las pruebas se ejecutan en tu equipo, antes de publicar.** GitHub solo comprueba en cada
+cambio de código, en segundos, que todo compila e importa con Python 3.10, la versión mínima.
 
 ```bash
-python -m unittest discover -s tests -v
-python -m compileall -q main.py utils ActiveDirectory Evasion Exploitation InformationGathering Osint Passwords PostExploitation Reporting WebHacking Wifi tests
+git add -A
+python tests/check.py                      # toda la suite, sobre una copia limpia de lo añadido
+python tests/check.py --wsl kali-linux     # en Windows: a la vez también en Kali
+python -m unittest tests.test_backup       # solo un archivo, mientras trabajas
 ```
 
 La suite cubre todos los constructores de shells, argv seleccionados, credenciales,

@@ -1,9 +1,8 @@
 name: Real installation on a clean system
 
-# Downloads several GB, so it runs only when the installation itself changes.
+# Downloads several GB on many systems, so it never runs by itself: only by hand,
+# from the Actions page or with: gh workflow run installer.yml
 on:
-  push:
-    paths: [install.sh, install_tools.py, install.ps1, requirements.txt, .github/workflows/installer.yml]
   workflow_dispatch:
 
 permissions:
