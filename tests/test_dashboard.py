@@ -277,8 +277,12 @@ class DashboardTests(PanelCase):
                                 ({**kind, "Content-Length": "x"}, 411), ({**kind, "Content-Length": "-1"}, 411), (kind, 400)):
             with self.subTest(headers=headers):
                 self.assertEqual(self.request("POST", "/api/restore", b"PK", headers=headers)[0], status)
+        # The page must learn the reason even if the panel does not want what is still arriving.
+        for path, headers, status in (("/api/restore", {**kind, "Cookie": None}, 401), ("/api/restore", {}, 403), ("/api/projects", {}, 413)):
+            with self.subTest(path=path, status=status):
+                self.assertEqual(self.request("POST", path, bytes(20_000_000), headers=headers)[0], status)
         with patch.object(web.shutil, "disk_usage", return_value=SimpleNamespace(free=1)):
-            self.assertEqual(self.request("POST", "/api/restore", b"PK", headers=kind)[0], 507)
+            self.assertEqual(self.request("POST", "/api/restore", bytes(20_000_000), headers=kind)[0], 507)
         with socket.create_connection(("127.0.0.1", self.web.port), timeout=15) as connection:
             connection.sendall(f"POST /api/restore HTTP/1.1\r\nHost: 127.0.0.1:{self.web.port}\r\nCookie: {self.cookie}\r\nX-Netspion: 1\r\n"
                                "Content-Type: application/zip\r\nContent-Length: 900\r\n\r\nPK".encode())

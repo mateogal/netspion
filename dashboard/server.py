@@ -22,6 +22,7 @@ import re
 import secrets
 import shlex
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -381,6 +382,15 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, value: object, status: int = 200, headers: dict | None = None) -> None:
         self._send(status, json.dumps(value, ensure_ascii=False).encode("utf-8"), "application/json", headers)
 
+    def _fail(self, status: int, message: str) -> None:
+        with contextlib.suppress(OSError):  # the page is gone
+            self._json({"error": message}, status)
+            if self.command == "POST":
+                # Hanging up with part of the body unread would hide the reason from the page.
+                self.connection.shutdown(socket.SHUT_WR)
+                while self.rfile.read(_BLOCK):
+                    pass
+
     def _authenticated(self) -> bool:
         cookies = (part.strip().partition("=") for part in self.headers.get("Cookie", "").split(";"))
         return any(name == self.server.cookie and hmac.compare_digest(value.encode(), self.server.session.encode())
@@ -409,19 +419,18 @@ class Handler(BaseHTTPRequestHandler):
         size = self._incoming("application/zip")
         self._require_session()
         with _temporary() as file:
-            full = size > shutil.disk_usage(rt.get_results_root()).free * 0.9
+            full = ApiError(507, "No queda espacio en el disco para la copia. No se recuperó nada")
+            if size > shutil.disk_usage(rt.get_results_root()).free * 0.9:
+                raise full
             while size > 0:
                 block = self.rfile.read(min(size, _BLOCK))
                 if not block:
                     raise ApiError(400, "La copia llegó incompleta. No se recuperó nada")
                 size -= len(block)
-                if not full:  # otherwise read it anyway: hanging up now would hide the reason from the page
-                    try:
-                        file.write(block)
-                    except OSError:
-                        full = True
-            if full:
-                raise ApiError(507, "No queda espacio en el disco para la copia. No se recuperó nada")
+                try:
+                    file.write(block)
+                except OSError:
+                    raise full from None
             return {"projects": backup.restore(file)}
 
     def _send_copy(self, key: str) -> None:
@@ -469,14 +478,14 @@ class Handler(BaseHTTPRequestHandler):
             self._require_session()
             self._route(method, url.path, {k: v[-1] for k, v in parse_qs(url.query).items()}, body)
         except ApiError as exc:
-            self._json({"error": str(exc)}, exc.status)
+            self._fail(exc.status, str(exc))
         except (projects.ProjectError, ToolInputError, rt.ScopeError) as exc:
-            self._json({"error": str(exc)}, 400)
+            self._fail(400, str(exc))
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as exc:  # noqa: BLE001 - keep serving, without leaking details
             print(f"[dashboard] {type(exc).__name__} en {method} {urlsplit(self.path).path}", file=sys.stderr)
-            self._json({"error": f"Error interno ({type(exc).__name__})"}, 500)
+            self._fail(500, f"Error interno ({type(exc).__name__})")
 
     def _route(self, method: str, path: str, query: dict, body: dict) -> None:
         if path == "/api/state" and method == "GET":
