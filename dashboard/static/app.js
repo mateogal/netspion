@@ -52,16 +52,21 @@ const saveDetails = (parts) => post("details", Object.fromEntries(Object.entries
 // ── Navigation ──────────────────────────────────────────────────────────────
 
 async function route() {
-  const [, id, wanted] = location.hash.split("/");
+  const [, id, wanted] = location.hash.split("/"), then = route.then;
   route.shown = location.hash;
+  route.then = null;
+  hideTip();
   closeMenu();
   document.body.classList.remove("side-open");
   if ($("dialog").open) closeDialog();
-  if (!id) {
+  if (!id || PAGES[id]) {
     project = null;
+    page = id || "home";
     state = await busy(() => api("state"));
+    if (route.shown !== location.hash || project) return; // somewhere else was opened meanwhile
     renderTree();
-    renderHome();
+    PAGES[page][2]();
+    scrollTo(0, 0);
     return schedule();
   }
   if (!project || project.id !== id) {
@@ -82,6 +87,7 @@ async function route() {
   render();
   scrollTo(0, 0);
   schedule();
+  then?.();
 }
 
 // The open project in the shape of the list, for the actions both share.
@@ -94,7 +100,7 @@ function render() {
   const client = siblings.length > 1 ? menu(`Proyectos de ${d.client}`, () => siblings.map((p) => [p.name, () => visit(`#/${p.id}/tests`)]),
     h("button", { type: "button", class: "crumb" }, d.client, icon("chevron"))) : h("span", {}, d.client);
   const body = { tests: renderTests, cves: renderCves, results: renderResults, findings: renderFindings, report: renderReport, setup: renderSetup }[tab]();
-  fill($("main"), topbar(), h("div", { class: "crumbs" }, link("#", {}, "Proyectos"), h("span", { "aria-hidden": "true" }, "/"), client),
+  fill($("main"), topbar(), h("div", { class: "crumbs" }, link("#/projects", {}, "Proyectos"), h("span", { "aria-hidden": "true" }, "/"), client),
     h("div", { class: "head" }, h("h1", {}, d.name), h("div", { id: "head-pills", class: "row grow" }), projectMenu(ownSummary())),
     h("nav", { id: "tabs", class: "tabs", "aria-label": "Secciones del proyecto" }), ...body);
   fillHead();
@@ -139,7 +145,7 @@ async function pulse() {
       if (scoped && (tab === "tests" || tab === "cves")) render(); else fillHead();
       if (tab === "tests" && $("activity")) { fillActivity(); fillPhases(); }
       if (tab === "results" && $("results")) fillResults();
-    } else if (!project && !id && changed) fillHome();
+    } else if (!project && !id && changed) await PAGES[page][3]();
   } catch (error) {
     if (id && (!project || project.id !== id)) return schedule(); // it was closed or deleted meanwhile
     $("offline").textContent = error.status === 401 ? "El panel se reinició: abre la dirección nueva que aparece en la terminal." : error.message;

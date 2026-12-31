@@ -173,18 +173,25 @@ def _download_templates() -> dict:
 _STORED = {"kev": _download_kev, "templates": _download_templates}
 
 
+def _saved(name: str) -> tuple[dict, float]:
+    """``(data, time)`` of what was obtained before, without connecting; empty if nothing was."""
+    path = rt.get_results_root() / "cves" / f"{name}.json"
+    key = (name, str(path))
+    if key not in _MEMORY:
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            _MEMORY.setdefault(key, (dict(saved["data"]), float(saved["time"])))
+        except (OSError, ValueError, KeyError, TypeError):
+            _MEMORY.setdefault(key, ({}, 0.0))
+    return _MEMORY[key]
+
+
 def _stored(name: str, refresh: bool = False) -> tuple[dict, float, str]:
     """``(data, time, problem)``. Old data is better than none without a connection."""
     path = rt.get_results_root() / "cves" / f"{name}.json"
     key = (name, str(path))
     with _LOCKS[name]:
-        if key not in _MEMORY:
-            try:
-                saved = json.loads(path.read_text(encoding="utf-8"))
-                _MEMORY[key] = (dict(saved["data"]), float(saved["time"]))
-            except (OSError, ValueError, KeyError, TypeError):
-                _MEMORY[key] = ({}, 0.0)
-        data, saved_at = _MEMORY[key]
+        data, saved_at = _saved(name)
         if data and not refresh:
             if time.time() - saved_at < _MAX_AGE:
                 return data, saved_at, ""
@@ -348,6 +355,22 @@ def search(source: str = "kev", query: str = "", severity: str = "", days: int =
     return {"total": total, "page": page, "pages": -(-total // PAGE), "updated": updated or None,
             "problems": list(dict.fromkeys(problems)),
             "items": [e | {"epss": likelihood.get(e["id"]), "tests": _tests(e["id"], templates)} for e in shown]}
+
+
+def latest(count: int = 5) -> dict | None:
+    """The last exploited vulnerabilities with a test, from the list obtained before: it never connects."""
+    (exploited, updated), (templates, _) = _saved("kev"), _saved("templates")
+    if not exploited:
+        return None
+    since = (datetime.now(timezone.utc) - timedelta(days=30)).date().isoformat()
+    newest = sorted(exploited.values(), key=lambda e: (e["kev"]["added"], e["id"]), reverse=True)
+    items = []
+    for entry in newest:
+        if len(items) == count:
+            break
+        if tests := _has_test(entry["id"], templates) and _tests(entry["id"], templates):
+            items.append(entry | {"epss": None, "tests": tests})
+    return {"updated": updated, "recent": sum(e["kev"]["added"] >= since for e in newest), "items": items}
 
 
 def _has_test(identifier: str, templates: dict) -> bool:

@@ -27,7 +27,7 @@
   let id = "";
 
   try {
-    await until("abrir el panel", () => state && catalog && $("home-list"));
+    await until("abrir el panel", () => state && catalog && past.data && $("home-history").textContent);
     id = state.projects[0].id;
 
     // The target follows the scope, even if the tests were opened before defining it.
@@ -54,6 +54,28 @@
     await api(`projects/${id}/scope`, scope("otro.htb"));
     await pulse();
     equal("objetivo tras cambiar el alcance en otra ventana", aim(), ["otro.htb", "https://lab.htb/app", "192.0.2.0/28"]);
+
+    // The home page tells what was done, opens it, and a published vulnerability is tested from there.
+    const start = async () => { location.hash = "#/home"; await until("ir al inicio", () => !project && page === "home" && past.data.tasks.length === 3 && document.querySelector(".columns")); };
+    const text = (selector) => document.querySelector(selector).textContent;
+    await start();
+    equal("tarjetas del inicio", ["Proyectos activos", "Pruebas en marcha", "Alcances por revisar"].map((name) => text(`[data-key="tile-${name}"] strong`)), ["1", "0", "0"]);
+    equal("pruebas del periodo", text(".facts strong"), "3");
+    document.querySelector(".columns").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+    equal("detalle con el teclado", [$("tip").hidden, $("tip").textContent.includes("prueba")], [false, true]);
+    equal("autoría", [text("#legal").includes("creado por Mateo Galagorri"), text("#legal").includes("AGPLv3")], [true, true]);
+    document.querySelector("[data-key^=event-task]").click();
+    await until("abrir una prueba del historial", () => project && $("dialog").open && $("dialog").querySelector(".output"));
+    equal("prueba del historial", [tab, $("tip").hidden], ["results", true]);
+    escape();
+    await start();
+    document.querySelector("[data-key='kev-CVE-2024-0001']").click();
+    click("Probar contra un cliente…");
+    equal("clientes con alcance", [...$("dialog").querySelectorAll("option")].map((o) => o.value), [id]);
+    click("Continuar");
+    await until("preparar la prueba", () => project && tab === "cves" && $("dialog").open && $("dialog").textContent.includes("Nuclei contra la URL"));
+    equal("vulnerabilidad elegida", [[...cve.picked.keys()], control("URL").value, project.tasks.length], [["CVE-2024-0001"], "https://lab.htb/app", 3]);
+    escape();
 
     // A window with something typed in it asks before closing; one without closes at once.
     await open("findings");
@@ -115,8 +137,8 @@
     await until("guardar la copia", () => files.length && !dialog.open);
     const copied = await (await fetch(files[0].url)).blob(), name = project.details.name;
     equal("descarga", [files.length, files[0].name.startsWith("copia-" + id), $("toast").textContent.includes(files[0].name), copied.size > 1000], [1, true, true, true]);
-    location.hash = "";
-    await until("volver al inicio", () => $("home-list"));
+    location.hash = "#/projects";
+    await until("ir a los proyectos", () => $("home-list"));
     menuOf("Copias de seguridad");
     click("Recuperar una copia…");
     choose("esto no es una copia", "otra.zip");

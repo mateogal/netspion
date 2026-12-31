@@ -210,6 +210,21 @@ class ProjectTests(ProjectCase):
                 projects.save_finding(self.id, bad)
         self.assertEqual(projects.delete_finding(self.id, finding["id"])["findings"], [])
 
+    def test_a_finding_remembers_when_it_was_recorded_and_closed(self):
+        def save(moment, **values):
+            with patch.object(projects, "_now", return_value=moment):
+                finding = projects.save_finding(self.id, {"title": "x", "severity": "low", **values})["findings"][0]
+            return finding["id"], finding["created_at"], finding["closed_at"]
+
+        first = save("day 1", created_at="made up")[0]
+        for moment, status, closed in (("day 2", "open", ""), ("day 3", "fixed", "day 3"), ("day 4", "accepted", "day 3"), ("day 5", "open", ""), ("day 6", "fixed", "day 6")):
+            self.assertEqual(save(moment, id=first, status=status), (first, "day 1", closed))
+        data = projects.load(self.id)
+        for key in ("created_at", "closed_at"):
+            del data["findings"][0][key]  # as saved by an earlier version
+        projects.store(data)
+        self.assertEqual(save("day 7", id=first, status="fixed"), (first, "", ""))
+
     def test_cvss_reference_scores(self):
         for vector, score in (("AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N", 6.1), ("AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H", 10.0),
                               ("AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H", 7.8), ("AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H", 9.9),

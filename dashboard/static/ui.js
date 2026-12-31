@@ -48,6 +48,7 @@ const ICONS = {
   tune: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
   file: "M6 3h8l4 4v14H6zM14 3v4h4",
   menu: "M4 6h16M4 12h16M4 18h16",
+  shield: "M12 3l7.5 3v5.5c0 4.7-3 8-7.5 9.5-4.5-1.5-7.5-4.8-7.5-9.5V6zM12 8.5v4M12 15.5v.01",
   save: "M12 4v11M7 10.5l5 5 5-5M5 20h14",
   restore: "M12 15.5v-11M7 9l5-5 5 5M5 20h14",
 };

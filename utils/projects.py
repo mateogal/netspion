@@ -45,6 +45,10 @@ _FINDING_TEXT = {"title": 200, "affected": 4000, "description": 20000, "impact":
                  "remediation": 20000, "references": 4000}
 
 
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
 class ProjectError(ValueError):
     """Invalid project data; the message is safe to show."""
 
@@ -154,7 +158,7 @@ def create(name: str, client: str) -> dict:
         raise ProjectError("Indica el cliente y el nombre del proyecto")
     data = {
         "schema": 1, "id": f"{slug(f'{client} {name}') or 'proyecto'}-{uuid.uuid4().hex[:6]}",
-        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "created_at": _now(),
         "details": {**dict.fromkeys(DETAILS, ""), "name": name, "client": client,
                     "classification": "Confidencial", "version": "1.0", "started_on": date.today().isoformat()},
         "attached": [], "evidence": [], "findings": [],
@@ -196,8 +200,10 @@ def rebuild(copied: dict, project_id: str, renamed: dict[str, str]) -> dict:
     for item in evidence:
         item["task_id"] = renamed.get(item["task_id"], item["task_id"])
     findings, chosen = [_clean_finding(item) for item in copied["findings"]], {item["task_id"] for item in evidence}
-    for item in findings:
+    for item, source in zip(findings, copied["findings"]):
         item["evidence"] = [i for i in (renamed.get(i, i) for i in item["evidence"]) if i in chosen]
+        for key in ("created_at", "closed_at"):
+            item[key] = datetime.fromisoformat(source[key]).isoformat(timespec="seconds") if source.get(key) else ""
     return {
         "schema": 1, "id": project_id, "archived": copied.get("archived") is True,
         "created_at": datetime.fromisoformat(copied["created_at"]).isoformat(timespec="seconds"),
@@ -401,7 +407,10 @@ def _clean_finding(values: object) -> dict:
 
 
 def save_finding(project_id: str, values: dict) -> dict:
-    """Create a finding, or replace the one whose id is given."""
+    """Create a finding, or replace the one whose id is given.
+
+    When it was recorded and closed is noted here; it is unknown in those of earlier versions.
+    """
     finding = _clean_finding(values)
     with _editing(project_id) as data:
         if set(finding["evidence"]) - {item["task_id"] for item in data["evidence"]}:
@@ -409,6 +418,9 @@ def save_finding(project_id: str, values: dict) -> dict:
         positions = [i for i, f in enumerate(data["findings"]) if f["id"] == finding["id"]]
         if values.get("id") and not positions:
             raise ProjectError("El hallazgo ya no existe")
+        before = data["findings"][positions[0]] if positions else {"created_at": _now(), "status": "open"}
+        finding["created_at"] = before.get("created_at", "")
+        finding["closed_at"] = "" if finding["status"] == "open" else _now() if before["status"] == "open" else before.get("closed_at", "")
         if positions:
             data["findings"][positions[0]] = finding
         else:

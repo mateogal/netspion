@@ -58,7 +58,7 @@ class DashboardTests(PanelCase):
 
     def test_every_data_route_requires_the_session(self):
         for headers in ({"Cookie": None}, {"Cookie": f"{self.web.cookie}=wrong"}, {"Cookie": "other=" + self.web.session}):
-            for method, path in (("GET", "/api/state"), ("GET", f"/api/projects/{self.id}/report"),
+            for method, path in (("GET", "/api/state"), ("GET", "/api/overview"), ("GET", f"/api/projects/{self.id}/report"),
                                  ("POST", f"/api/projects/{self.id}/run"), ("POST", "/api/projects"),
                                  ("POST", "/api/copies"), ("GET", "/api/copies/x")):
                 with self.subTest(path=path, headers=headers):
@@ -292,6 +292,21 @@ class DashboardTests(PanelCase):
         self.assertIn("incompleta", answer)
         self.assertEqual([path.name for path in self.root.iterdir()], ["projects"])
         self.assertEqual(len(projects.list_projects()), 1)
+
+    def test_the_home_page_tells_what_was_done_without_connecting(self):
+        own, attached, loose = self.launch("print(1)"), self.launch("print(2)", project=False), self.launch("print(3)", project=False)
+        projects.attach(self.id, [attached])
+        projects.save_finding(self.id, {"title": "XSS", "severity": "low"})
+        with patch.object(web.cves, "_get", side_effect=AssertionError("it must not connect")):
+            status, body = self.request("GET", "/api/overview")
+        self.assertEqual((status, body["older"], body["cves"]), (200, False, None))
+        self.assertEqual({t["id"]: t["project"] for t in body["tasks"]}, {own: self.id, attached: self.id, loose: None})
+        self.assertNotIn("print", json.dumps(body))
+        finding = body["findings"][0]
+        self.assertEqual((finding["project"], finding["title"], bool(finding["created_at"]), finding["closed_at"]), (self.id, "XSS", True, ""))
+        with patch.object(web, "_MAX_HISTORY", 2):
+            body = self.request("GET", "/api/overview")[1]
+        self.assertEqual((len(body["tasks"]), body["older"]), (2, True))
 
     def test_bad_bodies_and_internal_errors_do_not_stop_the_server(self):
         for body in ([], "x", 5):

@@ -36,6 +36,8 @@ class LicenseTests(unittest.TestCase):
                 text = (ROOT / name).read_text(encoding="utf-8")
                 for expected in ("Mateo Galagorri", ORIGIN, "AGPL" if name != "NOTICE.md" else "Affero"):
                     self.assertIn(expected, text)
+        page = (ROOT / "dashboard" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<footer id="legal">', page)  # on every page, also before signing in
 
 
 if __name__ == "__main__":

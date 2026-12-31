@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 "use strict";
-// Published vulnerabilities (NVD, CISA, EPSS) and their tests against the client.
+// Published vulnerabilities (NVD, CISA, EPSS) and their tests against the client. On their own
+// page there is no open project, and it is chosen when testing.
 
 const CVE_SOURCES = { kev: "Explotadas (CISA)", nvd: "Todas (NVD)" };
 const CVE_DAYS = { 0: "Cualquier fecha", 7: "Últimos 7 días", 30: "Últimos 30 días", 90: "Últimos 90 días" };
@@ -14,8 +15,11 @@ const percentOf = (epss) => epss < 0.001 ? "menos de 0,1 %" : epss > 0.999 ? "m�
 const cveTools = (v) => [...new Set(v.tests.map((t) => t.tool))].map((tool) => tool === "nuclei" ? "Nuclei" : "Nmap");
 const cveStep = (action) => catalog.phases.flatMap((p) => p.steps).find((s) => s.action === action);
 
+const renderPublished = () => fill($("main"), topbar(), h("div", { class: "head" }, h("h1", {}, "Vulnerabilidades publicadas")),
+  h("p", { class: "muted" }, "De fuentes oficiales. Marca las que quieras y pruébalas contra un cliente."), renderCves());
+
 function renderCves() {
-  const list = h("div", { id: "cves" }), picked = h("div", { id: "cve-picked" }), problem = project.scope.problem;
+  const list = h("div", { id: "cves" }), picked = h("div", { id: "cve-picked" }), problem = project && project.scope.problem;
   const search = searchBox("Producto, fabricante o CVE", cve.query, (value) => {
     cve.query = value;
     clearTimeout(cve.delay);
@@ -30,7 +34,7 @@ function renderCves() {
       h("button", { type: "button", onclick: () => go("setup") }, "Definir alcance")),
     chips("Fuente", Object.fromEntries(Object.entries(CVE_SOURCES).map(([key, label]) => [key, [label]])), cve.source, (source) => {
       Object.assign(cve, { source, testable: false, page: 0, data: null, error: "" });
-      render();
+      if (project) render(); else renderPublished();
     }),
     h("form", { class: "toolbar", onsubmit: act(() => { clearTimeout(cve.delay); return loadCves({ page: 0 }); }) }, search,
       select("severity", "Severidad", { "": "Toda severidad", critical: "Crítica", high: "Alta", medium: "Media", low: "Baja" }),
@@ -104,7 +108,31 @@ function fillPicked(box = $("cve-picked")) {
   fill(box, chosen.length > 0 && h("div", { class: "picked" }, h("strong", {}, plural(chosen.length, "seleccionada", "seleccionadas")),
     h("span", { class: "muted small grow clip" }, chosen.map((v) => v.id).join(", ")),
     h("button", { type: "button", "data-key": "cve-none", onclick: () => { cve.picked.clear(); fillCves(); fillPicked(); } }, "Quitar"),
-    h("button", { type: "button", class: "primary", "data-key": "cve-test", disabled: Boolean(project.scope.problem), onclick: () => testCves(chosen) }, icon("play"), "Probar contra el cliente")));
+    testButton(chosen)));
+}
+
+const testButton = (chosen) => h("button", { type: "button", class: "primary", "data-key": "cve-test", disabled: Boolean(project && project.scope.problem),
+  onclick: () => project ? testCves(chosen) : chooseClient(chosen) }, icon("play"), project ? "Probar contra el cliente" : "Probar contra un cliente…");
+
+// Without an open project: only those whose scope allows launching something.
+function chooseClient(chosen) {
+  const able = state.projects.filter((p) => !p.archived && !p.scope.problem).sort(SORTS.recent[1]);
+  const pick = h("select", { "data-ask": "no" }, able.map((p) => h("option", { value: p.id }, `${p.client} · ${p.name}`)));
+  openDialog(h("h2", {}, "¿Contra qué cliente?"), h("p", { class: "muted" }, chosen.map((v) => v.id).join(", ")),
+    able.length ? h("form", { onsubmit: (event) => {
+      event.preventDefault();
+      closeDialog();
+      openProject(pick.value, "cves", () => {
+        for (const v of chosen) cve.picked.set(v.id, v);
+        fillCves();
+        fillPicked();
+        testCves(chosen);
+      });
+    } }, field("Proyecto con alcance vigente", pick), h("p", { class: "muted small" }, "En el paso siguiente eliges el objetivo y las pruebas. Todavía no se lanza nada."),
+    h("div", { class: "row end" }, h("button", { type: "button", onclick: dismissDialog }, "Cancelar"), h("button", { class: "primary" }, "Continuar")))
+      : [h("p", {}, "Ningún proyecto tiene un alcance vigente. Define primero qué autorizó el cliente en «Datos y alcance»."),
+        h("div", { class: "row end" }, h("button", { type: "button", onclick: dismissDialog }, "Cancelar"), h("button", { type: "button", class: "primary", onclick: () => { closeDialog(); visit("#/projects"); } }, "Ver proyectos"))]);
+  $("dialog").className = "narrow";
 }
 
 function openCve(v) {
@@ -120,8 +148,8 @@ function openCve(v) {
     : h("p", { class: "muted" }, "Ni Nuclei ni los scripts de Nmap tienen una comprobación para ella. Compara la versión instalada con la afectada."),
   h("h3", {}, "Referencias"), h("ul", {}, [`https://nvd.nist.gov/vuln/detail/${v.id}`, ...v.references].map((url) => h("li", {}, outside(url, url)))),
   h("div", { class: "row end" }, h("button", { type: "button", onclick: dismissDialog }, "Cerrar"),
-    h("button", { type: "button", onclick: () => { closeDialog(); editFinding(null, cveFinding(v)); } }, "Crear hallazgo"),
-    v.tests.length > 0 && h("button", { type: "button", class: "primary", disabled: Boolean(project.scope.problem), onclick: () => testCves([v]) }, icon("play"), "Probar contra el cliente")));
+    project && h("button", { type: "button", onclick: () => { closeDialog(); editFinding(null, cveFinding(v)); } }, "Crear hallazgo"),
+    v.tests.length > 0 && testButton([v])));
 }
 
 const cveFinding = (v) => ({ title: (v.title ? `${v.title} (${v.id})` : v.id).slice(0, 200), severity: v.severity || "medium",

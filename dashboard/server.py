@@ -46,10 +46,11 @@ from utils.storage import atomic_write, private_directory
 
 STATIC = Path(__file__).with_name("static")
 _FILES = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
-          **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in ("ui", "browse", "cves", "app")}}
+          **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in ("ui", "browse", "home", "cves", "app")}}
 _MAX_BODY = 2 * 1024 * 1024
 _BLOCK = 1024 * 1024
 _MAX_OUTPUT_LINES = 2000
+_MAX_HISTORY = 5000
 _APP_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -64,11 +65,11 @@ class ApiError(Exception):
 # ── Views of the data ────────────────────────────────────────────────────────
 
 
-def _step_of(record: rt.ProcessRecord) -> tuple[str, str]:
+@lru_cache(maxsize=1024)
+def _step_of(action: str, tool: str) -> tuple[str, str]:
     """Phase and title of a task; tasks from the CLI are matched by program."""
-    tool = rt.program_name(record.command)
     steps = [(phase, step) for phase in PHASES for step in phase.steps]
-    found = [(p, s) for p, s in steps if f"{s.module}.{s.action}" == record.action]
+    found = [(p, s) for p, s in steps if f"{s.module}.{s.action}" == action]
     if found:
         return found[0][0].name, found[0][1].title
     guess = next((p.name for p, s in steps if tool in REGISTRY[s.module].actions[s.action].tools), "")
@@ -76,10 +77,11 @@ def _step_of(record: rt.ProcessRecord) -> tuple[str, str]:
 
 
 def _task_view(record: rt.ProcessRecord) -> dict:
-    phase, title = _step_of(record)
+    tool = rt.program_name(record.command)
+    phase, title = _step_of(record.action, tool)
     return {"action": record.action, "phase": phase, "title": title,
             "progress": evidence.progress(record.public_dict(), rt.get_results_root()) if record.status == "running" else None,
-            "id": record.task_id, "tool": rt.program_name(record.command), "command": client_report.command_line(record),
+            "id": record.task_id, "tool": tool, "command": client_report.command_line(record),
             "status": record.status, "returncode": record.returncode, "started_at": record.started_at,
             "ended_at": record.ended_at, "attached": record.project is None}
 
@@ -158,6 +160,21 @@ def _state() -> dict:
         "temporary": root.is_relative_to("/tmp") or root.is_relative_to(Path(tempfile.gettempdir()).absolute()),
         "projects": [_summary(project, own) for project in projects.list_projects()],
     }
+
+
+def _overview() -> dict:
+    """What was done and when. The page groups it by day, in the time zone of who reads it."""
+    listed, records = projects.list_projects(), rt.list_processes()
+    owner = {task_id: project["id"] for project in listed for task_id in project["attached"]}
+    tasks = []
+    for record in records[:_MAX_HISTORY]:
+        tool = rt.program_name(record.command)
+        phase, title = _step_of(record.action, tool)
+        tasks.append({"id": record.task_id, "project": record.project or owner.get(record.task_id), "phase": phase, "title": title, "tool": tool,
+                      "status": record.status, "started_at": record.started_at, "ended_at": record.ended_at})
+    findings = [{"project": project["id"], "created_at": f.get("created_at", ""), "closed_at": f.get("closed_at", ""),
+                 **{key: f[key] for key in ("id", "title", "severity", "status")}} for project in listed for f in project["findings"]]
+    return {"tasks": tasks, "older": len(records) > _MAX_HISTORY, "findings": findings, "cves": cves.latest()}
 
 
 # ── Operations ───────────────────────────────────────────────────────────────
@@ -490,6 +507,8 @@ class Handler(BaseHTTPRequestHandler):
     def _route(self, method: str, path: str, query: dict, body: dict) -> None:
         if path == "/api/state" and method == "GET":
             return self._json(_state())
+        if path == "/api/overview" and method == "GET":
+            return self._json(_overview())
         if path == "/api/catalog" and method == "GET":
             return self._json(_catalog())
         if path == "/api/cves" and method == "GET":

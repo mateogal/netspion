@@ -107,6 +107,20 @@ class CveTests(unittest.TestCase):
             cves.search()  # a source that just failed is not asked again at once
         self.assertEqual([url for url, _ in self.requests if url != cves.EPSS], [])
 
+    def test_latest_offers_those_with_a_test_and_never_connects(self):
+        self.assertIsNone(cves.latest())
+        self.assertEqual(self.requests, [])
+        cves.search()
+        cves._MEMORY.clear()
+        self.requests.clear()
+        found = cves.latest()
+        self.assertEqual(([(i["id"], [t["tool"] for t in i["tests"]]) for i in found["items"]], found["recent"]),
+                         ([("CVE-2023-0002", ["nmap"]), ("CVE-2024-0001", ["nuclei"])], 0))
+        self.assertEqual([i["id"] for i in cves.latest(1)["items"]], ["CVE-2023-0002"])
+        with patch.object(cves, "_nmap_scripts", return_value={}):
+            self.assertEqual([i["id"] for i in cves.latest()["items"]], ["CVE-2024-0001"])
+        self.assertEqual(self.requests, [])
+
     def test_missing_sources(self):
         self.broken = {cves.NVD, cves.TEMPLATES, cves.EPSS}
         result = cves.search()

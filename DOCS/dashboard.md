@@ -39,6 +39,25 @@ Algunas pruebas de Nmap (SYN, UDP, sistema operativo) necesitan privilegios.
 El objetivo de las pruebas sale del alcance y lo sigue cuando cambia; lo que escribas a mano
 se respeta.
 
+### Inicio
+
+La primera página resume todos los clientes. Cada tarjeta lleva a lo que cuenta.
+
+- **Ahora**: proyectos activos, pruebas en marcha, hallazgos abiertos y alcances por revisar;
+  los últimos proyectos, lo que requiere atención (alcances vencidos o por vencer y hallazgos
+  críticos o altos sin corregir) y los hallazgos abiertos por severidad.
+- **Explotadas que puedes probar**: las últimas de CISA con una prueba disponible. «Probar
+  contra un cliente…» pregunta en qué proyecto y prepara la prueba.
+- **Actividad**: pruebas lanzadas en 30 días, 90 días o 12 meses, por fase y por herramienta,
+  de todos los clientes o de uno. La gráfica muestra el detalle al pasar el ratón o con las
+  flechas, y también en una tabla.
+- **Historial**: qué se hizo cada día en cada proyecto: pruebas, hallazgos registrados o
+  cerrados y proyectos creados, también las pruebas de la consola. Pulsa una línea para abrirla.
+
+Los hallazgos guardados con versiones anteriores no tienen fecha: cuentan en los totales, pero
+no salen en el historial. El inicio nunca se conecta a Internet por su cuenta: la lista de CISA
+se obtiene al pulsar «Obtener la lista» o «Actualizar», o al abrir Vulnerabilidades.
+
 ### Textos sin guardar y varias ventanas
 
 Lo que escribes se conserva hasta que lo guardas o lo descartas: guardar el alcance o una
@@ -51,10 +70,10 @@ uno no borra los del otro. Si dos editan el mismo hallazgo o el mismo dato, qued
 
 ### Orden y búsqueda
 
-- **Clientes como carpetas**, en el menú lateral y en la página principal. Los proyectos
+- **Clientes como carpetas**, en el menú lateral y en la página **Proyectos**. Los proyectos
   cuyo cliente se escribe igual, sin contar mayúsculas ni acentos, van juntos. «Cambiar
   nombre del cliente» lo cambia en todos sus proyectos y sirve para juntar dos carpetas.
-- La página principal filtra por estado (en marcha, alcance por revisar, archivados),
+- La página Proyectos filtra por estado (en marcha, alcance por revisar, archivados),
   ordena y busca. **Búsqueda rápida** (Ctrl+K) llega a cualquier proyecto y, dentro de
   uno, a sus herramientas, resultados y hallazgos.
 - **Archivar** saca un proyecto o una carpeta entera de la lista. No borra nada y se puede
@@ -64,7 +83,7 @@ uno no borra los del otro. Si dos editan el mismo hallazgo o el mismo dato, qued
   pruebas en marcha o en espera.
 
 Ambas acciones están en el menú «⋮» de cada proyecto y carpeta, en la barra lateral y en la
-página principal; las de un proyecto, también al final de «Datos y alcance».
+página Proyectos; las de un proyecto, también al final de «Datos y alcance».
 
 - **Resultados** agrupa las ejecuciones por fase, herramienta o día.
 
@@ -75,7 +94,7 @@ con su salida, archivos de las herramientas, hallazgos e informes guardados. Sir
 conservarlos y para seguir en otro equipo, aunque uno sea Linux y el otro Windows.
 
 - **Guardar copia…** está en el menú «⋮» de cada proyecto y carpeta, al final de «Datos y
-  alcance» y en la búsqueda rápida. El menú «⋮» de la página principal las guarda todas.
+  alcance» y en la búsqueda rápida. El menú «⋮» de Inicio y de Proyectos las guarda todas.
 - **Recuperar una copia…** está en ese mismo menú y, si aún no hay proyectos, a la vista. No
   sobrescribe nada: un proyecto que ya tienes se recupera aparte, con la fecha de la copia en
   el nombre. Si el archivo está dañado o no cabe en el disco, no se recupera nada.
@@ -129,8 +148,9 @@ contactará con él si es vulnerable. Se desactiva en Configurar o con el perfil
 
 ### CVE
 
-La pestaña **CVE** muestra vulnerabilidades publicadas y permite probarlas contra el
-objetivo del proyecto. Las fuentes son oficiales y gratuitas, sin clave:
+La pestaña **CVE** de un proyecto muestra vulnerabilidades publicadas y permite probarlas
+contra su objetivo. Es la misma lista que **Vulnerabilidades**, en el menú lateral; ahí eliges
+el cliente al probar. Las fuentes son oficiales y gratuitas, sin clave:
 
 | Fuente | Aporta |
 | --- | --- |

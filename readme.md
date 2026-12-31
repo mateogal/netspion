@@ -9,6 +9,7 @@ navegador y generas el informe para el cliente.
 *Local web panel and console to run authorized penetration tests with Kali Linux tools,
 organized by client, from scoping to the final report. The interface is in Spanish.*
 
+- **Inicio** con el estado de todos los clientes, gráficas de actividad e historial de lo hecho.
 - **Clientes y proyectos** en carpetas, cada uno con su alcance, resultados e informe.
 - **Pruebas por fases** con un clic: reconocimiento, escaneo, enumeración y análisis de
   vulnerabilidades. Tres perfiles de intensidad y comandos que puedes editar.
@@ -83,8 +84,9 @@ solo responde en tu propio equipo.
 3. **Lanza las pruebas** en *Pruebas*. Elige un perfil (Sigiloso, Equilibrado o
    Exhaustivo) y ejecuta una herramienta, una fase entera o las fases 1 a 4. El icono de
    ajustes abre todos los parámetros y el comando, que puedes cambiar.
-   En *CVE* eliges vulnerabilidades concretas, por ejemplo las que se están explotando
-   ahora, y las pruebas contra ese cliente ([detalles](DOCS/dashboard.md#cve)).
+   En *CVE* (o en *Vulnerabilidades*, en el menú lateral) eliges vulnerabilidades concretas,
+   por ejemplo las que se están explotando ahora, y las pruebas contra el cliente
+   ([detalles](DOCS/dashboard.md#cve)).
 4. **Sigue el avance** en la columna *Actividad* y revisa todo en *Resultados*. Abre uno,
    marca las líneas importantes y pulsa *Añadir al informe*.
 5. **Registra los hallazgos** con su severidad, impacto, recomendación y evidencias.
@@ -94,7 +96,7 @@ solo responde en tu propio equipo.
 Con **Ctrl+K** buscas cualquier proyecto, herramienta, resultado o hallazgo.
 
 Para conservar un proyecto o seguir en otro equipo, su menú «⋮» tiene *Guardar copia…*: lo
-guarda completo en un archivo. *Recuperar una copia…*, en el menú «⋮» de la página principal,
+guarda completo en un archivo. *Recuperar una copia…*, en el menú «⋮» de *Inicio*,
 lo devuelve ([detalles](DOCS/dashboard.md#copias-de-seguridad)).
 
 ### Comandos

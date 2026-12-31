@@ -205,6 +205,7 @@ class BackupTests(_cases.ProjectCase):
             "project outside": (manifest(projects=["../x"]), "proyecto"), "missing project": (manifest(projects=[self.id, "x-000000"]), "dañado"),
             "missing tasks": (self.rewrite(good, {"tasks.json": None}), "dañado"),
             "other schema": (data(schema=2), "dañado"), "findings": (data(findings=[{"title": "x", "severity": "none"}]), "Severidad"),
+            "date of a finding": (data(findings=[{"title": "x", "severity": "low", "created_at": "ayer"}]), "dañado"),
             "evidence": (data(evidence=[{"task_id": task, "first": 0}]), "Rango"), "too much evidence": (data(evidence=[{"task_id": task}] * 501), "Datos"),
             "unknown field": (details(extra="x"), "Datos"), "control characters": (details(name="a\x1b[31m"), "control"), "no name": (details(name=""), "vacíos"),
             "running task": (tasks(status="running"), "dañado"), "task without date": (tasks(ended_at=None), "dañado"),

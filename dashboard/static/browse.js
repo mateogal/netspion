@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2024-2026 Mateo Galagorri. Additional terms: NOTICE.md
 "use strict";
-// Finding your way among clients and projects: side tree, home page and quick search.
+// Finding your way among clients and projects: side tree, list of projects and quick search.
+
+// Pages outside a project, at #/name: title, icon, how to draw it and how to bring it up to date.
+const PAGES = {
+  home: ["Inicio", "home", () => renderHome(), () => loadOverview()],
+  projects: ["Proyectos", "folder", () => renderProjects(), () => fillProjects()],
+  cves: ["Vulnerabilidades", "shield", () => renderPublished(), () => {}],
+};
+let page = "home";
 
 const FILTERS = {
   active: ["Activos", (p) => !p.archived],
@@ -67,13 +75,15 @@ const knownClient = (name) => clientNames().find((n) => plain(n) === plain(name)
 const link = (hash, props, ...children) => h("a", { href: hash, ...props,
   onclick: (event) => { if (leave()) document.body.classList.remove("side-open"); else event.preventDefault(); } }, children);
 const visit = (hash) => { if (leave()) location.hash = hash; };
+// Opens a section of a project and, once there, does something else.
+const openProject = (id, key, then) => { if (leave()) { route.then = then; location.hash = `#/${id}/${key}`; } };
 
 // ── Actions on projects and clients ─────────────────────────────────────────
 
 async function reloadState() {
   state = await api("state");
   renderTree();
-  if (!project) renderHome();
+  if (!project) PAGES[page][2]();
 }
 
 // Several projects are changed one by one; the list is right even if one fails.
@@ -107,7 +117,7 @@ function confirmDelete(name, all) {
     h("form", { onsubmit: act(async () => {
       await each(all, false, async (p) => {
         await api(`projects/${p.id}/delete`, { confirm: p.id });
-        if (project && project.id === p.id) { project = null; fill($("main"), topbar(), skeleton()); location.hash = ""; }
+        if (project && project.id === p.id) { project = null; fill($("main"), topbar(), skeleton()); location.hash = "#/projects"; }
       }).finally(closeDialog);
       toast(folder ? "Carpeta eliminada" : "Proyecto eliminado");
     }) }, data && field(`Para confirmar, escribe: ${name}`, typed),
@@ -179,6 +189,9 @@ function showRecovered(projects) {
   $("dialog").className = "narrow";
 }
 
+const copiesMenu = () => menu("Copias de seguridad", () => [
+  ["Guardar copia de todo…", () => saveCopy(state.projects, "todos los proyectos")], ["Recuperar una copia…", restoreCopy]]);
+
 const guarded = (work) => () => busy(work).catch((error) => toast(error.message));
 const projectMenu = (p) => menu(`Acciones de ${p.name}`, () => [
   ["Pruebas", () => visit(`#/${p.id}/tests`)], ["Resultados", () => visit(`#/${p.id}/results`)],
@@ -235,20 +248,19 @@ let treeQuery = "";
 // point SOURCE_URL to the code of that version and keep the attribution.
 const ORIGIN_URL = "https://github.com/mateogal/netspion", SOURCE_URL = ORIGIN_URL;
 const outside = (url, text) => h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, text);
-const legalNotice = () => h("footer", { class: "legal" },
-  h("p", {}, outside(ORIGIN_URL, "Netspion"), ", creado por Mateo Galagorri. © 2024-2026"),
-  h("p", {}, "Software libre con licencia ", outside(SOURCE_URL + "/blob/master/LICENSE.md", "AGPLv3"), ", sin garantía. ",
-    outside(SOURCE_URL, "Código fuente")));
+fill($("legal"), h("span", {}, "© 2024-2026 · ", outside(ORIGIN_URL, "Netspion"), ", creado por Mateo Galagorri"),
+  h("span", {}, "Software libre con licencia ", outside(SOURCE_URL + "/blob/master/LICENSE.md", "GNU AGPLv3"), ", sin garantía · ",
+    outside(SOURCE_URL + "/blob/master/NOTICE.md", "Condiciones"), " · ", outside(SOURCE_URL, "Código fuente")));
 
 function renderSide() {
   const mac = navigator.platform.startsWith("Mac");
   fill($("side"), h("div", { class: "brand" }, link("#", {}, "Netspion"),
     iconButton("cross", "Cerrar menú", () => document.body.classList.remove("side-open"), { class: "icon-only only-narrow" })),
   h("button", { type: "button", class: "quick", onclick: openPalette }, icon("search"), h("span", { class: "grow" }, "Búsqueda rápida"), h("kbd", {}, mac ? "⌘ K" : "Ctrl K")),
-  h("div", { id: "side-home" }),
+  h("nav", { id: "side-pages", "aria-label": "Páginas" }),
   h("div", { class: "side-title" }, h("span", { class: "grow" }, "Clientes"), iconButton("plus", "Nuevo proyecto", () => newProject())),
   h("div", { id: "side-filter" }, searchBox("Filtrar clientes", treeQuery, (value) => { treeQuery = value; renderTree(); })),
-  h("nav", { id: "tree", "aria-label": "Clientes y proyectos" }), legalNotice());
+  h("nav", { id: "tree", "aria-label": "Clientes y proyectos" }));
   renderTree();
 }
 
@@ -263,9 +275,9 @@ function renderTree() {
   if (!$("tree")) return;
   const active = state.projects.filter((p) => !p.archived), archived = state.projects.filter((p) => p.archived);
   const running = state.projects.reduce((n, p) => n + p.running, 0);
-  document.title = (running ? `(${running}) ` : "") + (project ? `${project.details.name} · ` : "") + "Netspion";
-  fill($("side-home"), link("#", { "aria-current": project ? null : "page", "data-key": "tree-home" }, icon("home"), h("span", { class: "grow" }, "Todos los proyectos"),
-    running > 0 && h("span", { class: "count run", title: "Pruebas en marcha" }, String(running))));
+  document.title = (running ? `(${running}) ` : "") + `${project ? project.details.name : PAGES[page][0]} · Netspion`;
+  fill($("side-pages"), Object.entries(PAGES).map(([key, [title, name]]) => link(`#/${key}`, { "aria-current": !project && key === page ? "page" : null, "data-key": "page-" + key },
+    icon(name), h("span", { class: "grow" }, title), key === "projects" && running > 0 && h("span", { class: "count run", title: "Pruebas en marcha" }, String(running)))));
   $("side-filter").hidden = state.projects.length < 6;
   const found = active.filter((p) => matches(treeQuery, p.client, p.name));
   const clients = byClient(found).sort(alphabetical), searching = Boolean(treeQuery.trim());
@@ -280,39 +292,33 @@ function renderTree() {
       [icon("archive"), h("span", { class: "grow" }, "Archivados"), h("span", { class: "count" }, String(archived.length))], archived.map(treeLink))));
 }
 
-// ── Home ────────────────────────────────────────────────────────────────────
+// ── List of projects ────────────────────────────────────────────────────────
 
-function renderHome() {
-  if (!state.projects.length) {
-    return fill($("main"), topbar(), temporaryNotice(), h("div", { class: "panel" }, empty("folder", "Crea tu primer proyecto",
-      "Cada proyecto reúne el alcance, las pruebas, los hallazgos y el informe. Los proyectos se guardan en la carpeta de su cliente.",
-      h("button", { class: "primary", type: "button", onclick: () => newProject() }, icon("plus"), "Nuevo proyecto"),
-      h("button", { type: "button", onclick: restoreCopy }, icon("restore"), "Recuperar una copia"))));
-  }
-  const list = h("div", { id: "home-list" }), tiles = h("div", { id: "home-tiles", class: "tiles" }), filters = h("div", { id: "home-filters" });
-  const select = (key, label, items) => h("select", { "aria-label": label, title: label, value: home[key], onchange: (event) => { home[key] = event.target.value; fillHome(); } }, options(items));
-  fill($("main"), topbar(), h("div", { class: "head" }, h("h1", { class: "grow" }, "Proyectos"), menu("Copias de seguridad", () => [
-    ["Guardar copia de todo…", () => saveCopy(state.projects, "todos los proyectos")], ["Recuperar una copia…", restoreCopy]]),
-    h("button", { class: "primary", type: "button", onclick: () => newProject() }, icon("plus"), "Nuevo proyecto")), temporaryNotice(), tiles,
-  h("div", { class: "toolbar" }, searchBox("Buscar cliente o proyecto", home.query, (value) => { home.query = value; fillHome(); }),
+const firstProject = () => h("div", { class: "panel" }, empty("folder", "Crea tu primer proyecto",
+  "Cada proyecto reúne el alcance, las pruebas, los hallazgos y el informe. Los proyectos se guardan en la carpeta de su cliente.",
+  h("button", { class: "primary", type: "button", onclick: () => newProject() }, icon("plus"), "Nuevo proyecto"),
+  h("button", { type: "button", onclick: restoreCopy }, icon("restore"), "Recuperar una copia")));
+
+function renderProjects() {
+  if (!state.projects.length) return fill($("main"), topbar(), temporaryNotice(), firstProject());
+  const list = h("div", { id: "home-list" }), filters = h("div", { id: "home-filters" });
+  const select = (key, label, items) => h("select", { "aria-label": label, title: label, value: home[key], onchange: (event) => { home[key] = event.target.value; fillProjects(); } }, options(items));
+  fill($("main"), topbar(), h("div", { class: "head" }, h("h1", { class: "grow" }, "Proyectos"), copiesMenu(),
+    h("button", { class: "primary", type: "button", onclick: () => newProject() }, icon("plus"), "Nuevo proyecto")), temporaryNotice(),
+  h("div", { class: "toolbar" }, searchBox("Buscar cliente o proyecto", home.query, (value) => { home.query = value; fillProjects(); }),
     select("group", "Agrupar", { client: "Agrupar por cliente", none: "Sin agrupar" }),
     select("sort", "Ordenar", Object.fromEntries(Object.entries(SORTS).map(([k, [label]]) => [k, label])))), filters, list);
-  fillHome();
+  fillProjects();
 }
 
 const temporaryNotice = () => state.temporary && h("div", { class: "notice" }, icon("alert"), h("div", {}, h("strong", {}, "Los resultados están en una carpeta temporal. "),
   `${state.results_root} puede borrarse al reiniciar. Para trabajo con clientes, define NETSPION_RESULTS_DIR en una carpeta permanente y vuelve a abrir el panel.`));
 
-function fillHome() {
-  if (!$("home-list")) return renderHome();
-  const active = state.projects.filter((p) => !p.archived), open = openTotal(active);
-  const running = state.projects.reduce((n, p) => n + p.running, 0), urgent = (open.critical || 0) + (open.high || 0);
-  const tile = (value, label, level) => h("div", { class: "tile " + (level || "") }, h("strong", {}, String(value)), h("span", {}, label));
-  fill($("home-tiles"), tile(byClient(active).length, "clientes"), tile(active.length, "proyectos activos"),
-    tile(running, "pruebas en marcha", running && "run"), tile(urgent, "hallazgos abiertos críticos o altos", urgent && "bad"));
+function fillProjects() {
+  if (!$("home-list") || !state.projects.length) return renderProjects();
   const found = state.projects.filter((p) => matches(home.query, p.client, p.name));
   fill($("home-filters"), chips("Mostrar", Object.fromEntries(Object.entries(FILTERS).map(([key, [label, test]]) => [key, [label, found.filter(test).length]])),
-    home.filter, (key) => { home.filter = key; fillHome(); }));
+    home.filter, (key) => { home.filter = key; fillProjects(); }));
   const shown = found.filter(FILTERS[home.filter][1]).sort(SORTS[home.sort][1]);
   if (!shown.length) return fill($("home-list"), h("div", { class: "panel" }, empty("search", "No hay proyectos que mostrar", "Cambia la búsqueda o el filtro.")));
   if (home.group === "none") return fill($("home-list"), h("div", { class: "panel flush" }, shown.map((p) => projectRow(p, true))));
@@ -354,7 +360,7 @@ function paletteItems() {
   add("Acciones", "Nuevo proyecto", "", () => newProject(), "plus");
   if (project) add("Acciones", "Guardar copia de este proyecto", project.details.name, () => saveCopy([ownSummary()], `«${project.details.name}»`), "save");
   add("Acciones", "Recuperar una copia", "Proyectos guardados en un archivo", restoreCopy, "restore");
-  add("Acciones", "Todos los proyectos", "", () => visit("#"), "home");
+  for (const [key, [title, name]] of Object.entries(PAGES)) add("Ir a", title, "", () => visit(`#/${key}`), name);
   return items;
 }
 
