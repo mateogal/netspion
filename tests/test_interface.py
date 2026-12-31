@@ -50,6 +50,8 @@ class InterfaceTests(_cases.PanelCase):
         lists = {"kev": {"CVE-2024-0001": {"id": "CVE-2024-0001", "title": "Acme Web RCE", "description": "d", "published": "2024-01-02", "score": 9.8, "severity": "critical",
                                             "vector": "", "products": ["Acme Web"], "references": [], "kev": {"added": "2024-02-01", "action": "Patch", "ransomware": False}}},
                  "templates": {"CVE-2024-0001": "http/cves/2024/CVE-2024-0001.yaml"}}
+        lists["kev"]["CVE-2023-0002"] = {**lists["kev"]["CVE-2024-0001"], "id": "CVE-2023-0002", "published": "2023-05-06",
+                                         "kev": {"added": "2024-03-01", "action": "Patch", "ransomware": False}}
         (self.root / "cves").mkdir()
         for name, data in lists.items():
             (self.root / "cves" / f"{name}.json").write_text(json.dumps({"time": time.time(), "data": data}), encoding="utf-8")

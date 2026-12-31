@@ -76,6 +76,9 @@
     await until("preparar la prueba", () => project && tab === "cves" && $("dialog").open && $("dialog").textContent.includes("Nuclei contra la URL"));
     equal("vulnerabilidad elegida", [[...cve.picked.keys()], control("URL").value, project.tasks.length], [["CVE-2024-0001"], "https://lab.htb/app", 3]);
     escape();
+    await until("la lista de vulnerabilidades", () => document.querySelectorAll("#cves .cve-dates").length === 2);
+    equal("de la más nueva a la más vieja", [...document.querySelectorAll("#cves .cve-dates")].map((n) => n.textContent),
+      ["Publicada 2 ene 2024 · Añadida por CISA 1 feb 2024", "Publicada 6 may 2023 · Añadida por CISA 1 mar 2024"]);
 
     // A window with something typed in it asks before closing; one without closes at once.
     await open("findings");

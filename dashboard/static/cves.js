@@ -5,13 +5,15 @@
 // page there is no open project, and it is chosen when testing.
 
 const CVE_SOURCES = { kev: "Explotadas (CISA)", nvd: "Todas (NVD)" };
-const CVE_DAYS = { 0: "Cualquier fecha", 7: "Últimos 7 días", 30: "Últimos 30 días", 90: "Últimos 90 días" };
+const cveDays = (word) => ({ 0: "Cualquier fecha", 7: word + " en 7 días", 30: word + " en 30 días", 90: word + " en 90 días" });
 const cve = { source: "kev", query: "", severity: "", days: "0", testable: false, page: 0, data: null, error: "", turn: 0, delay: 0,
   picked: new Map() }; // chosen for the open project
 
 const cveBadge = (v) => v.severity ? h("span", { class: "badge sev-" + v.severity }, SEVERITY[v.severity] + (v.score === null ? "" : " " + v.score.toFixed(1)))
   : h("span", { class: "badge" }, "Sin puntuar");
 const percentOf = (epss) => epss < 0.001 ? "menos de 0,1 %" : epss > 0.999 ? "más de 99,9 %" : (epss * 100).toLocaleString("es", { maximumFractionDigits: 1 }) + " %";
+const cveDay = (day) => /^\d{4}-\d\d-\d\d$/.test(day || "") ? dayOf(day + "T12:00:00") : "";
+const cveDates = (v) => [cveDay(v.published) ? "Publicada " + cveDay(v.published) : "Sin fecha de publicación", cveDay(v.kev?.added) && "Añadida por CISA " + cveDay(v.kev.added)].filter(Boolean).join(" · ");
 const cveTools = (v) => [...new Set(v.tests.map((t) => t.tool))].map((tool) => tool === "nuclei" ? "Nuclei" : "Nmap");
 const cveStep = (action) => catalog.phases.flatMap((p) => p.steps).find((s) => s.action === action);
 
@@ -38,7 +40,7 @@ function renderCves() {
     }),
     h("form", { class: "toolbar", onsubmit: act(() => { clearTimeout(cve.delay); return loadCves({ page: 0 }); }) }, search,
       select("severity", "Severidad", { "": "Toda severidad", critical: "Crítica", high: "Alta", medium: "Media", low: "Baja" }),
-      select("days", cve.source === "kev" ? "Fecha en que CISA la añadió" : "Fecha de publicación", CVE_DAYS), h("button", {}, "Buscar"),
+      select("days", cve.source === "kev" ? "Fecha en que CISA la añadió" : "Fecha de publicación", cveDays(cve.source === "kev" ? "Añadidas" : "Publicadas")), h("button", {}, "Buscar"),
       cve.source === "kev" && h("label", { class: "row small" }, only, h("span", {}, "Solo con prueba disponible"))),
     list, picked];
   fillCves(list);
@@ -76,7 +78,7 @@ function fillCves(list = $("cves")) {
   }
   const move = (step) => act(async () => { await loadCves({ page: cve.page + step }); $("cves").scrollIntoView({ block: "start" }); });
   fill(list, data.problems.length > 0 && h("div", { class: "notice" }, icon("alert"), h("div", {}, data.problems.join(" "))),
-    h("div", { class: "row small muted" }, h("span", { class: "grow" }, plural(data.total, "vulnerabilidad", "vulnerabilidades"),
+    h("div", { class: "row small muted" }, h("span", { class: "grow" }, plural(data.total, "vulnerabilidad", "vulnerabilidades"), data.total > 1 && ", de la más nueva a la más vieja",
       data.updated && ` · Lista de CISA obtenida ${ago(data.updated * 1000)}`),
     h("button", { type: "button", class: "link", "data-key": "cve-refresh", onclick: act(() => loadCves({}, true)) }, "Actualizar")),
     data.items.length ? h("section", { class: "panel flush" }, data.items.map(cveRow))
@@ -94,7 +96,7 @@ function cveRow(v) {
     } });
   box.checked = cve.picked.has(v.id);
   return h("div", { class: "result cve" }, box, h("button", { type: "button", class: "grow open", "data-key": "cve-" + v.id, onclick: () => openCve(v) },
-    h("span", { class: "title" }, v.id, v.title && " · " + v.title), h("span", { class: "muted small clip" }, v.description),
+    h("span", { class: "title" }, v.id, v.title && " · " + v.title), h("span", { class: "small cve-dates" }, cveDates(v)), h("span", { class: "muted small clip" }, v.description),
     cveTags(v)),
   h("span", { class: "muted small cve-score" }, cveBadge(v), h("br"), v.epss !== null && h("span", { title: "Probabilidad de que se explote en los próximos 30 días (EPSS)" }, "EPSS " + percentOf(v.epss))));
 }
@@ -141,8 +143,8 @@ function openCve(v) {
   openDialog(h("h2", {}, v.title || v.id), h("div", { class: "cve-facts" }, h("strong", {}, v.id), cveBadge(v),
     v.epss !== null && h("span", { class: "tag" }, `EPSS ${percentOf(v.epss)}`), v.kev && h("span", { class: "tag bad" }, "Explotada"), v.kev?.ransomware && h("span", { class: "tag bad" }, "Usada en ransomware")),
   h("p", {}, v.description || "Sin descripción publicada."),
-  fact("Productos", v.products.join(", ")), fact("Publicada", v.published && dayOf(v.published + "T12:00:00")),
-  fact("Explotación confirmada por CISA", v.kev && dayOf(v.kev.added + "T12:00:00")), fact("Medida que pide CISA", v.kev?.action), fact("Vector", v.vector && h("code", {}, v.vector)),
+  fact("Productos", v.products.join(", ")), fact("Publicada", cveDay(v.published)),
+  fact("Explotación confirmada por CISA", cveDay(v.kev?.added)), fact("Medida que pide CISA", v.kev?.action), fact("Vector", v.vector && h("code", {}, v.vector)),
   h("h3", {}, "Pruebas disponibles"),
   v.tests.length ? h("p", {}, v.tests.map((t) => t.tool === "nuclei" ? `Plantilla ${t.name} de Nuclei` : `Script ${t.name} de Nmap`).join(" · "), intrusive && h("span", { class: "bad small" }, " Alguna modifica algo en el objetivo."))
     : h("p", { class: "muted" }, "Ni Nuclei ni los scripts de Nmap tienen una comprobación para ella. Compara la versión instalada con la afectada."),

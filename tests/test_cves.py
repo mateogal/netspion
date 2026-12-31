@@ -77,12 +77,27 @@ class CveTests(unittest.TestCase):
         self.assertEqual([(i["id"], i["severity"], i["score"]) for i in result["items"]],
                          [("CVE-2023-0002", "", None), ("CVE-2024-0001", "critical", 9.8)])
         first, second = result["items"]
+        self.assertEqual((first["published"], second["published"]), ("", "2024-01-02"))
         self.assertEqual((first["description"], second["description"]), ("only in CISA", "Español"))
         self.assertEqual(second["kev"], {"added": "2024-02-01", "action": "Patch", "ransomware": True})
         self.assertEqual(second["products"], ["Acme Web", "acme web server"])
         self.assertEqual(second["references"], ["https://vendor.example/a", "https://blog.example/x"])
         self.assertEqual((second["epss"], second["tests"]), (0.5, [{"tool": "nuclei", "name": "CVE-2024-0001", "intrusive": None}]))
         self.assertEqual(first["tests"], [{"tool": "nmap", "name": "mail-vuln", "intrusive": True}])
+
+    def test_exploited_list_is_sorted_by_publication(self):
+        def entry(identifier, published, added):
+            return {"id": identifier, "title": "", "description": "", "published": published, "score": None, "severity": "", "vector": "",
+                    "products": [], "references": [], "kev": {"added": added, "action": "", "ransomware": False}}
+
+        today = cves.datetime.now(cves.timezone.utc).date().isoformat()
+        entries = [entry("CVE-2019-0005", "2019-05-01", today), entry("CVE-2024-9999", "2024-06-01", "2024-06-02"),
+                   entry("CVE-2024-10000", "2024-06-01", "2024-06-02"), entry("CVE-2024-0007", "", "2024-07-01"), entry("CVE-2024-0003", "2024-06-30", "2024-08-01")]
+        cves._MEMORY.update({(name, str(self.root / "cves" / f"{name}.json")): (data, time.time())
+                             for name, data in (("kev", {e["id"]: e for e in entries}), ("templates", {"CVE-0000-0000": "x"}))})
+        self.assertEqual([e["id"] for e in cves.search()["items"]],
+                         ["CVE-2024-0007", "CVE-2024-0003", "CVE-2024-10000", "CVE-2024-9999", "CVE-2019-0005"])
+        self.assertEqual([e["id"] for e in cves.search(days=7)["items"]], ["CVE-2019-0005"])  # days since CISA added it
 
     def test_filters(self):
         for filters, expected in (({"query": "acme rce"}, ["CVE-2024-0001"]), ({"severity": "critical"}, ["CVE-2024-0001"]),

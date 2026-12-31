@@ -299,7 +299,16 @@ def _search_nvd(query: str, severity: str, days: int, page: int, period: int) ->
     start = max(0, end - PAGE)
     data = _json(NVD, _nvd_params(query, severity, days, period) | {"startIndex": str(start), "resultsPerPage": str(end - start)})
     found = [_normalize(item["cve"]) for item in data["vulnerabilities"]]
-    return total, tuple(sorted(found, key=lambda c: c["published"], reverse=True))
+    return total, tuple(sorted(found, key=_newest, reverse=True))
+
+
+def _newest(entry: dict) -> tuple:
+    """Sorting key: date of publication and, on the same day, number of the CVE.
+
+    One that NVD has not described yet takes the day CISA added it, so the newest are not left at the end.
+    """
+    identifier = entry["id"]
+    return entry["published"] or (entry["kev"] or {}).get("added", ""), identifier[:8], len(identifier), identifier
 
 
 def _matches(entry: dict, words: list[str]) -> bool:
@@ -309,7 +318,10 @@ def _matches(entry: dict, words: list[str]) -> bool:
 
 def search(source: str = "kev", query: str = "", severity: str = "", days: int = 0, testable: bool = False,
            page: int = 0, refresh: bool = False) -> dict:
-    """A page of vulnerabilities. ``source``: ``kev`` (known exploited) or ``nvd`` (all)."""
+    """A page of vulnerabilities, last published first. ``source``: ``kev`` (known exploited) or ``nvd`` (all).
+
+    ``days`` counts from the publication or, in ``kev``, from the day CISA added them.
+    """
     query = " ".join(query.split())
     if source not in ("kev", "nvd") or severity not in ("", *SEVERITIES) or len(query) > 100 or not query.isprintable():
         raise ValueError("Búsqueda no válida")
@@ -340,7 +352,7 @@ def search(source: str = "kev", query: str = "", severity: str = "", days: int =
         words = query.lower().split()
         found = [e for e in exploited.values() if _matches(e, words) and (not severity or e["severity"] == severity)
                  and e["kev"]["added"] >= since and (not testable or _has_test(e["id"], templates))]
-        found.sort(key=lambda e: (e["kev"]["added"], e["id"]), reverse=True)
+        found.sort(key=_newest, reverse=True)
         total, shown = len(found), found[page * PAGE:(page + 1) * PAGE]
     else:
         total, shown = _search_nvd(query, severity, days, page, int(time.time() // _PERIOD))

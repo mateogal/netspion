@@ -161,6 +161,9 @@ el cliente al probar. Las fuentes son oficiales y gratuitas, sin clave:
 
 1. **Explotadas (CISA)** es la lista local, que se renueva cada 12 horas o con
    «Actualizar». **Todas (NVD)** busca en el catálogo completo por producto, CVE o periodo.
+   Ambas van de la publicada más recientemente a la más antigua y muestran la fecha. En las
+   explotadas también se ve cuándo las añadió CISA, y el filtro de fecha usa ese día: así
+   encuentras las antiguas que se han empezado a explotar ahora.
 2. Al abrir una se ven la descripción, las referencias y las pruebas disponibles.
    **Crear hallazgo** rellena título, CVSS, descripción, recomendación y referencias.
 3. Marca las que quieras y pulsa **Probar contra el cliente**. Nuclei las comprueba juntas
